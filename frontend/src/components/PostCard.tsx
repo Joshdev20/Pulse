@@ -15,7 +15,7 @@ import {
 } from './Icons'
 import { MediaGallery } from './MediaGallery'
 import { ReportDialog } from './ReportDialog'
-import { TranslatedText } from './TranslatedText'
+import { PostBody } from './PostBody'
 import { Dropdown, RelativeTime } from './UI'
 import { api } from '../lib/api'
 import * as queryCache from '../lib/queryCache'
@@ -295,7 +295,7 @@ export function PostCard({
             </div>
           </div>
 
-          {content.body && <TranslatedText post={content} className="post-text" />}
+          {content.body && <PostBody post={content} />}
 
           <MediaGallery items={content.media} />
 
