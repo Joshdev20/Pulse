@@ -119,14 +119,27 @@ There are no credentials in this folder and there should never be.
 
 ## What the app does
 
-Feed (following and everyone), post detail with threaded replies, likes, composing
-text and one photo, profiles with follow/unfollow, follow counts, search across posts
-and users, trending hashtags and popular people, alerts with mark-as-read, conversation
-list and message threads with polling while a thread is open.
+The phone app mirrors the web client screen for screen.
 
-Not in this first version: video playback, voice notes, stickers, realtime WebSocket
-updates (the app refreshes on pull and polls open threads), push notifications, profile
-editing, and the admin screens.
+- **Feed**: Everyone (the default) and Following, posts with photos, GIFs, video and
+  audio, reposts, likes, replies, view counts, translation, share sheet.
+- **Post detail**: threaded replies, reply composer, media viewer.
+- **People**: profiles with cover, avatar, bio, links, follow counts, follow/unfollow,
+  followers and following lists, message button, share.
+- **Explore and search**: trending hashtags, popular people, search across posts,
+  people and tags.
+- **Alerts**: likes, replies, follows, mentions and announcements, mark all read.
+- **Chat**: conversation list with unread counts and call previews, threads with text,
+  photos, video, voice notes, stickers, replies, likes, edit, forward, delete, and call
+  entries. Threads poll while open and mark themselves read.
+- **Settings**: display name, bio, location, website, avatar and cover upload, avatar
+  colour, light/dark/system appearance, sign out.
+- **Admin console** for administrators: stats overview, user search with ban, unban,
+  verify, promote and delete, plus post and reply moderation.
+
+Not in this version: live voice and video calls (the web app negotiates WebRTC through
+its own signalling, which needs a native WebRTC build), and push notifications for new
+activity (the app polls instead).
 
 ## Running it locally
 

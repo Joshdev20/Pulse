@@ -2,15 +2,16 @@
  * Post media: the same grid the web builds — one large tile, a two-up, or a
  * four-up with a "+n" cover — plus a full-screen viewer and a real video player.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Dimensions, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useVideoPlayer, VideoView } from 'expo-video'
 import { mediaSource } from '@/lib/api'
 import { formatDuration } from '@/lib/format'
 import { useTheme } from '@/theme'
 import { radius } from '@/theme'
-import { CloseIcon, PlayIcon } from '@/components/icons'
+import { CloseIcon, PauseIcon, PlayIcon } from '@/components/icons'
 import type { Media } from '@/lib/types'
 
 const WIDTH = Dimensions.get('window').width
@@ -23,6 +24,10 @@ export function MediaGallery({ items }: { items: Media[] }) {
 
   const shown = items.slice(0, 4)
   const extra = items.length - shown.length
+
+  if (items.length === 1 && items[0].kind === 'audio') {
+    return <AudioRow media={items[0]} />
+  }
 
   if (items.length === 1) {
     const item = items[0]
@@ -74,6 +79,75 @@ export function MediaGallery({ items }: { items: Media[] }) {
       </View>
       <Viewer items={items} index={viewer} onClose={() => setViewer(null)} />
     </>
+  )
+}
+
+function clock(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
+}
+
+/** A posted audio clip: play button, progress and duration, like the web tile. */
+function AudioRow({ media }: { media: Media }) {
+  const theme = useTheme()
+  const player = useAudioPlayer(mediaSource(media.url))
+  const status = useAudioPlayerStatus(player)
+  const fallback = (media.duration_ms ?? 0) / 1000
+  const duration = status.duration > 0 ? status.duration : fallback
+  const progress = duration > 0 ? Math.min(status.currentTime / duration, 1) : 0
+
+  useEffect(() => {
+    if (status.didJustFinish) player.seekTo(0)
+  }, [status.didJustFinish, player])
+
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        marginTop: 10,
+        padding: 12,
+        borderRadius: radius.md,
+        backgroundColor: theme.surface,
+        borderWidth: 1,
+        borderColor: theme.border,
+      }}
+    >
+      <Pressable
+        onPress={() => (status.playing ? player.pause() : player.play())}
+        accessibilityLabel={status.playing ? 'Pause audio' : 'Play audio'}
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: theme.accent,
+        }}
+      >
+        {status.playing ? (
+          <PauseIcon size={18} color={theme.accentInk} />
+        ) : (
+          <PlayIcon size={18} color={theme.accentInk} />
+        )}
+      </Pressable>
+      <View style={{ flex: 1, gap: 6 }}>
+        <View style={{ height: 4, borderRadius: 2, backgroundColor: theme.border }}>
+          <View
+            style={{
+              width: `${Math.round(progress * 100)}%`,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: theme.accent,
+            }}
+          />
+        </View>
+        <Text style={{ fontSize: 11.5, color: theme.muted }}>
+          {status.playing ? clock(status.currentTime) : clock(duration)} · Audio
+        </Text>
+      </View>
+    </View>
   )
 }
 
@@ -160,7 +234,13 @@ function Viewer({ items, index, onClose }: { items: Media[]; index: number | nul
         >
           {items.map((item) => (
             <View key={item.id} style={{ width: WIDTH, flex: 1, justifyContent: 'center' }}>
-              {item.kind === 'video' ? <VideoSlide item={item} /> : <ImageSlide item={item} />}
+              {item.kind === 'video' ? (
+                <VideoSlide item={item} />
+              ) : item.kind === 'audio' ? (
+                <AudioRow media={item} />
+              ) : (
+                <ImageSlide item={item} />
+              )}
             </View>
           ))}
         </ScrollView>
