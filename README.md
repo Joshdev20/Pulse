@@ -6,11 +6,13 @@ search across posts and users.
 
 - **Backend** — FastAPI + SQLAlchemy 2 + SQLite, JWT auth, PBKDF2 password hashing.
 - **Frontend** — React 18 + TypeScript + Vite, hand-written CSS design system, no UI library.
+- **Mobile** — Expo + React Native + TypeScript iOS client sharing the same API and accounts.
 
 ```
 project/
 ├── backend/          FastAPI app, models, routers, seed script, tests
-└── frontend/         React + Vite single-page app
+├── frontend/         React + Vite single-page app
+└── mobile/           Expo + React Native iOS client
 ```
 
 ## Quick start
@@ -37,6 +39,17 @@ API docs: <http://127.0.0.1:8000/docs>
 cd frontend
 npm install
 npm run dev                     # http://127.0.0.1:5173
+```
+
+### 3. Mobile app
+
+The iOS client is a separate Expo project. See [`mobile/README.md`](mobile/README.md)
+for running it in Expo Go, building it with EAS and installing it on a phone.
+
+```bash
+cd mobile
+npm install
+npm start
 ```
 
 ### Demo accounts

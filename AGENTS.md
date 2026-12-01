@@ -7,6 +7,9 @@ Repository-specific context for AI agents working on Pulse.
 A full-stack social platform. `backend/` is a FastAPI + SQLAlchemy 2 API backed by SQLite.
 `frontend/` is a React 18 + TypeScript single-page app built with Vite. There is no
 component library — all styling is hand-written CSS in `frontend/src/styles.css`.
+`mobile/` is an Expo + React Native + TypeScript iOS client for the same API. It is a
+self-contained npm project: it imports nothing from `frontend/`, and the web app neither
+imports nor builds it. Setup, build and release steps are in `mobile/README.md`.
 
 ## Standing instructions
 
@@ -91,6 +94,22 @@ PORT=12000 npm run dev   # must bind 12000: that is the port the public URL maps
 npm run typecheck        # tsc --noEmit
 npm run build            # typecheck + vite build
 ```
+
+### Mobile (run from `mobile/`)
+
+```bash
+npm install
+npm start                # Expo Go on a phone, QR code in the terminal
+npm run typecheck        # tsc --noEmit
+npm run export:web       # compiles every route with Metro; the closest check without macOS
+npx eas-cli@latest build --platform ios --profile preview   # cloud iOS build
+```
+
+`npm run export:web` writes to `mobile/dist/`, which is gitignored and exists only as a
+poor man's build check (it also makes the app runnable in a browser for layout review).
+Expo Router generates typed routes into `.expo/types/router.d.ts`; adding a route takes a
+brief `expo start` before `tsc` knows the new path. `mobile/` has no checked-in `ios/`
+folder — `expo prebuild` and EAS generate it, so never commit one.
 
 `PORT` defaults to 5173 in `vite.config.ts`, which the sandbox proxy does **not** expose —
 the public URL returns 502 until the dev server is bound to 12000.
