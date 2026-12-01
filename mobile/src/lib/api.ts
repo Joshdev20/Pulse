@@ -1,6 +1,11 @@
 import { API_BASE } from './env'
 import { getToken } from './storage'
 import type {
+  AdminComment,
+  AdminPost,
+  AdminStats,
+  AdminUser,
+  AdminUserStatus,
   Comment,
   Conversation,
   Media,
@@ -8,7 +13,9 @@ import type {
   Notification,
   Page,
   Post,
+  PostTranslation,
   Stats,
+  Sticker,
   SuggestedUser,
   TrendingTag,
   User,
@@ -225,6 +232,156 @@ export const api = {
 
   startConversation: (username: string) =>
     request<Conversation>('/api/conversations', { method: 'POST', body: { username } }),
+
+  posts: (page = 1, pageSize = 20) => request<Page<Post>>(`/api/posts${query({ page, page_size: pageSize })}`),
+
+  updatePost: (id: number, body: string) =>
+    request<Post>(`/api/posts/${id}`, { method: 'PATCH', body: { body } }),
+
+  translatePost: (id: number) => request<PostTranslation>(`/api/posts/${id}/translation`),
+
+  repostPost: (id: number) => request<Post>(`/api/posts/${id}/repost`, { method: 'POST' }),
+
+  unrepostPost: (id: number) => request<Post>(`/api/posts/${id}/repost`, { method: 'DELETE' }),
+
+  reposts: (id: number) => request<User[]>(`/api/posts/${id}/reposts`),
+
+  reportPost: (id: number, reason: string, details = '') =>
+    request<{ ok: boolean }>(`/api/posts/${id}/report`, { method: 'POST', body: { reason, details } }),
+
+  addReply: (postId: number, body: string, parentId?: number) =>
+    request<Comment>(`/api/posts/${postId}/comments`, {
+      method: 'POST',
+      body: { body, parent_id: parentId ?? null },
+    }),
+
+  deleteComment: (id: number) => request<void>(`/api/comments/${id}`, { method: 'DELETE' }),
+
+  likeComment: (id: number) => request<Comment>(`/api/comments/${id}/like`, { method: 'POST' }),
+
+  unlikeComment: (id: number) => request<Comment>(`/api/comments/${id}/like`, { method: 'DELETE' }),
+
+  updateProfile: (
+    username: string,
+    data: Partial<{
+      display_name: string
+      bio: string
+      location: string
+      website: string
+      avatar_color: string
+      avatar_media_id: number | null
+      cover_media_id: number | null
+    }>,
+  ) => request<User>(`/api/users/${username}`, { method: 'PATCH', body: data }),
+
+  clearAvatar: () => request<User>('/api/users/me/avatar', { method: 'DELETE' }),
+
+  clearCover: () => request<User>('/api/users/me/cover', { method: 'DELETE' }),
+
+  userLikes: (username: string, page = 1, pageSize = 20) =>
+    request<Page<Post>>(`/api/users/${username}/likes${query({ page, page_size: pageSize })}`),
+
+  followers: (username: string) => request<User[]>(`/api/users/${username}/followers`),
+
+  following: (username: string) => request<User[]>(`/api/users/${username}/following`),
+
+  sendMessageFull: (
+    conversationId: number,
+    body: string,
+    options: { mediaIds?: number[]; replyToId?: number | null; sticker?: string | null; forwardedFromId?: number | null } = {},
+  ) =>
+    request<Message>(`/api/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: {
+        body,
+        media_ids: options.mediaIds ?? [],
+        reply_to_id: options.replyToId ?? null,
+        sticker: options.sticker ?? null,
+        forwarded_from_id: options.forwardedFromId ?? null,
+      },
+    }),
+
+  editMessage: (conversationId: number, messageId: number, body: string) =>
+    request<Message>(`/api/conversations/${conversationId}/messages/${messageId}`, {
+      method: 'PATCH',
+      body: { body },
+    }),
+
+  deleteMessage: (conversationId: number, messageId: number) =>
+    request<void>(`/api/conversations/${conversationId}/messages/${messageId}`, { method: 'DELETE' }),
+
+  forwardMessage: (conversationId: number, messageId: number, targetConversationId: number) =>
+    request<Message>(
+      `/api/conversations/${conversationId}/messages/${messageId}/forward${query({
+        target_conversation_id: targetConversationId,
+      })}`,
+      { method: 'POST' },
+    ),
+
+  stickers: () => request<Sticker[]>('/api/conversations/stickers'),
+
+  likeMessage: (conversationId: number, messageId: number) =>
+    request<{ liked_by_me: boolean; like_count: number }>(
+      `/api/conversations/${conversationId}/messages/${messageId}/like`,
+      { method: 'POST' },
+    ),
+
+  unlikeMessage: (conversationId: number, messageId: number) =>
+    request<{ liked_by_me: boolean; like_count: number }>(
+      `/api/conversations/${conversationId}/messages/${messageId}/like`,
+      { method: 'DELETE' },
+    ),
+
+  signalTyping: (conversationId: number) =>
+    request<{ ok: boolean }>(`/api/conversations/${conversationId}/typing`, { method: 'POST' }),
+
+  adminStats: () => request<AdminStats>('/api/admin/stats'),
+
+  adminUsers: (params: { q?: string; status?: AdminUserStatus; page?: number; page_size?: number } = {}) =>
+    request<Page<AdminUser>>(`/api/admin/users${query(params)}`),
+
+  adminUser: (id: number) => request<AdminUser>(`/api/admin/users/${id}`),
+
+  adminSetBan: (id: number, banned: boolean, reason = '') =>
+    request<AdminUser>(`/api/admin/users/${id}/ban`, { method: 'POST', body: { banned, reason } }),
+
+  adminSetAdmin: (id: number, isAdmin: boolean) =>
+    request<AdminUser>(`/api/admin/users/${id}/admin`, { method: 'POST', body: { is_admin: isAdmin } }),
+
+  adminSetVerified: (id: number, isVerified: boolean) =>
+    request<AdminUser>(`/api/admin/users/${id}/verified`, {
+      method: 'POST',
+      body: { is_verified: isVerified },
+    }),
+
+  adminDeleteUser: (id: number) => request<void>(`/api/admin/users/${id}`, { method: 'DELETE' }),
+
+  adminPosts: (params: { q?: string; author?: string; page?: number; page_size?: number } = {}) =>
+    request<Page<AdminPost>>(`/api/admin/posts${query(params)}`),
+
+  adminDeletePost: (id: number) => request<void>(`/api/admin/posts/${id}`, { method: 'DELETE' }),
+
+  adminComments: (params: { q?: string; author?: string; page?: number; page_size?: number } = {}) =>
+    request<Page<AdminComment>>(`/api/admin/comments${query(params)}`),
+
+  adminDeleteComment: (id: number) =>
+    request<void>(`/api/admin/comments/${id}`, { method: 'DELETE' }),
+}
+
+/** Multipart upload to an arbitrary endpoint, for avatars and covers. */
+export async function uploadTo(path: string, asset: UploadAsset): Promise<User> {
+  const form = new FormData()
+  form.append('file', { uri: asset.uri, name: asset.name, type: asset.type } as unknown as Blob)
+  const token = getToken()
+  const response = await fetch(apiUrl(path), {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: form,
+  })
+  const text = await response.text()
+  const payload = text ? safeParse(text) : null
+  if (!response.ok) throw new ApiError(response.status, readError(payload, 'Upload failed'))
+  return payload as User
 }
 
 export interface UploadAsset {

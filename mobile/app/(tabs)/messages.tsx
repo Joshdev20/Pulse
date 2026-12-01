@@ -1,134 +1,138 @@
+/** Chats: the conversation list, newest first, with unread counts. */
+import { useCallback, useEffect, useState } from 'react'
+import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
-
-import { Avatar } from '@/components/Avatar'
-import { EmptyState, ErrorState, LoadingState, Screen } from '@/components/UI'
+import { Avatar, DisplayName } from '@/components/Avatar'
+import { ComposeFab } from '@/components/ComposeFab'
+import { EmptyState, ErrorState, FeedSkeleton, RelativeTime, Screen } from '@/components/UI'
+import { MailIcon } from '@/components/icons'
 import { api } from '@/lib/api'
-import { displayName, relativeTime } from '@/lib/format'
-import type { Conversation } from '@/lib/types'
 import { useTheme } from '@/theme'
-
-function preview(conversation: Conversation): string {
-  const message = conversation.last_message
-  if (!message) return 'Say hello'
-  if (message.sticker) return 'Sticker'
-  if (message.body) return message.body
-  if (message.media.length > 0) return 'Attachment'
-  return 'Say hello'
-}
+import type { Conversation } from '@/lib/types'
 
 export default function MessagesScreen() {
   const theme = useTheme()
-  const [items, setItems] = useState<Conversation[]>([])
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const [items, setItems] = useState<Conversation[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
-  const load = useCallback(async (mode: 'first' | 'refresh' = 'first') => {
-    if (mode === 'first') setLoading(true)
-    else setRefreshing(true)
-    setError(null)
+  const load = useCallback(async () => {
     try {
+      setError(null)
       setItems(await api.conversations())
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load messages.')
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
+      setError(caught instanceof Error ? caught.message : 'Something went wrong')
     }
   }, [])
 
   useFocusEffect(
     useCallback(() => {
-      void load('first')
+      void load()
     }, [load]),
   )
 
+  useEffect(() => {
+    const id = setInterval(() => void load(), 20_000)
+    return () => clearInterval(id)
+  }, [load])
+
   return (
-    <Screen>
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>Messages</Text>
+    <Screen edges={['top']}>
+      <View style={{ paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12 }}>
+        <Text style={{ fontSize: 26, fontWeight: '800', letterSpacing: -0.8, color: theme.text }}>Messages</Text>
+        <Text style={{ fontSize: 13, color: theme.muted, marginTop: 2 }}>Private conversations</Text>
       </View>
 
-      {loading ? (
-        <LoadingState label="Loading conversations" />
-      ) : error ? (
-        <ErrorState message={error} onRetry={() => load('first')} />
-      ) : (
+      {items === null && !error ? <FeedSkeleton rows={5} /> : null}
+      {error ? <ErrorState message={error} onRetry={load} /> : null}
+
+      {items ? (
         <FlatList
           data={items}
           keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={{ paddingBottom: 96 }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => load('refresh')}
-              tintColor={theme.accent}
+              tintColor={theme.muted}
+              onRefresh={async () => {
+                setRefreshing(true)
+                await load()
+                setRefreshing(false)
+              }}
             />
           }
-          ListEmptyComponent={
+          ListEmptyComponent={() => (
             <EmptyState
-              title="No conversations"
-              hint="Open someone's profile and tap Message to start a thread."
+              icon={<MailIcon size={24} color={theme.muted} />}
+              title="No conversations yet"
+              description="Open someone's profile and tap Message to start a private chat."
             />
-          }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() =>
-                router.push({ pathname: '/messages/[id]', params: { id: item.id } })
-              }
-              style={({ pressed }) => [
-                styles.row,
-                { borderColor: theme.border, backgroundColor: theme.surface, opacity: pressed ? 0.8 : 1 },
-              ]}
-            >
-              <Avatar user={item.partner} size={46} />
-              <View style={styles.rowText}>
-                <View style={styles.nameRow}>
-                  <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
-                    {displayName(item.partner)}
-                  </Text>
-                  <Text style={[styles.time, { color: theme.muted }]}>
-                    {relativeTime(item.last_message_at)}
-                  </Text>
-                </View>
-                <Text numberOfLines={1} style={[styles.preview, { color: theme.muted }]}>
-                  {preview(item)}
-                </Text>
-              </View>
-              {item.unread_count > 0 ? (
-                <View style={[styles.badge, { backgroundColor: theme.accent }]}>
-                  <Text style={[styles.badgeLabel, { color: theme.accentInk }]}>
-                    {item.unread_count}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
           )}
+          renderItem={({ item }) => {
+            const last = item.last_message
+            const snippet = last
+              ? last.sticker
+                ? 'Sticker'
+                : last.body || (last.media.length ? 'Attachment' : '')
+              : 'Say hello'
+            return (
+              <Pressable
+                onPress={() => router.push(`/messages/${item.id}`)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingHorizontal: 18,
+                  paddingVertical: 14,
+                  borderBottomWidth: 1,
+                  borderBottomColor: theme.border,
+                  backgroundColor: pressed ? theme.hoverWash : 'transparent',
+                })}
+              >
+                <Avatar user={item.partner} size="lg" ring={item.unread_count > 0} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <DisplayName user={item.partner} />
+                    <RelativeTime iso={item.last_message_at} style={{ fontSize: 12.5, color: theme.faint }} />
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13.5,
+                      marginTop: 2,
+                      color: item.unread_count > 0 ? theme.text : theme.muted,
+                      fontWeight: item.unread_count > 0 ? '600' : '400',
+                    }}
+                  >
+                    {last?.mine ? 'You: ' : ''}
+                    {snippet}
+                  </Text>
+                </View>
+                {item.unread_count > 0 ? (
+                  <View
+                    style={{
+                      minWidth: 20,
+                      height: 20,
+                      borderRadius: 10,
+                      paddingHorizontal: 6,
+                      backgroundColor: theme.rose,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.roseInk }}>
+                      {item.unread_count > 99 ? '99+' : item.unread_count}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            )
+          }}
         />
-      )}
+      ) : null}
+
+      <ComposeFab />
     </Screen>
   )
 }
-
-const styles = StyleSheet.create({
-  header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
-  title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6 },
-  list: { paddingHorizontal: 16, paddingBottom: 24, gap: 8 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-  },
-  rowText: { flex: 1, gap: 3 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  name: { fontSize: 15, fontWeight: '700', flex: 1 },
-  time: { fontSize: 12 },
-  preview: { fontSize: 13 },
-  badge: { minWidth: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  badgeLabel: { fontSize: 12, fontWeight: '800' },
-})

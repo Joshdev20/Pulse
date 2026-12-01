@@ -1,183 +1,200 @@
-import { Ionicons } from '@expo/vector-icons'
-import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
-
-import { Avatar } from '@/components/Avatar'
-import { EmptyState, ErrorState, LoadingState, Screen } from '@/components/UI'
+/** Notifications, with the web's icon-per-kind, verb and unread dot. */
+import { useCallback, useEffect, useState } from 'react'
+import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native'
+import { router } from 'expo-router'
+import { Avatar, DisplayName } from '@/components/Avatar'
+import { ComposeFab } from '@/components/ComposeFab'
+import { Button, EmptyState, ErrorState, FeedSkeleton, RelativeTime, Screen } from '@/components/UI'
+import { BellIcon, CommentIcon, ComposeIcon, HeartIcon, RepostIcon, ReplyIcon, UserIcon } from '@/components/icons'
 import { api } from '@/lib/api'
-import { displayName, relativeTime } from '@/lib/format'
-import type { Notification } from '@/lib/types'
 import { useTheme } from '@/theme'
+import type { Notification } from '@/lib/types'
 
-const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
-  like: 'heart',
-  comment: 'chatbubble',
-  comment_like: 'heart',
-  follow: 'person-add',
-  repost: 'repeat',
-  post: 'megaphone',
-  announcement: 'megaphone',
+const VERB: Record<string, string> = {
+  like: 'liked your post',
+  comment: 'replied to your post',
+  reply: 'replied to your comment',
+  comment_like: 'liked your comment',
+  follow: 'started following you',
+  repost: 'reposted your post',
+  post: 'shared a new post',
+  announcement: 'posted an announcement',
 }
 
-function describe(notification: Notification): string {
-  switch (notification.kind) {
+function KindIcon({ kind, size = 17 }: { kind: string; size?: number }) {
+  switch (kind) {
     case 'like':
-      return 'liked your post'
-    case 'comment':
-      return 'replied to your post'
     case 'comment_like':
-      return 'liked your reply'
-    case 'follow':
-      return 'started following you'
+      return <HeartIcon size={size} />
+    case 'comment':
+      return <CommentIcon size={size} />
+    case 'reply':
+      return <ReplyIcon size={size} />
     case 'repost':
-      return 'reposted your post'
+      return <RepostIcon size={size} />
+    case 'follow':
+      return <UserIcon size={size} />
     case 'post':
-      return 'shared a new post'
-    case 'announcement':
-      return 'posted an announcement'
+      return <ComposeIcon size={size} />
     default:
-      return 'interacted with you'
+      return <BellIcon size={size} />
   }
+}
+
+const TONE: Record<string, string> = {
+  like: 'rose',
+  comment_like: 'rose',
+  repost: 'repost',
+  follow: 'sky',
 }
 
 export default function NotificationsScreen() {
   const theme = useTheme()
-  const [items, setItems] = useState<Notification[]>([])
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const [items, setItems] = useState<Notification[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
-  const load = useCallback(async (mode: 'first' | 'refresh' = 'first') => {
-    if (mode === 'first') setLoading(true)
-    else setRefreshing(true)
-    setError(null)
+  const load = useCallback(async () => {
     try {
+      setError(null)
       setItems(await api.notifications())
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load alerts.')
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
+      setError(caught instanceof Error ? caught.message : 'Something went wrong')
     }
   }, [])
 
-  useFocusEffect(
-    useCallback(() => {
-      void load('first')
-    }, [load]),
-  )
+  useEffect(() => {
+    void load()
+  }, [load])
 
-  async function open(notification: Notification) {
-    if (!notification.read) {
-      setItems((previous) =>
-        previous.map((item) => (item.id === notification.id ? { ...item, read: true } : item)),
-      )
-      api.markRead(notification.id).catch(() => undefined)
+  const unread = items?.filter((item) => !item.read).length ?? 0
+
+  async function open(item: Notification) {
+    if (!item.read) {
+      setItems((current) => current?.map((entry) => (entry.id === item.id ? { ...entry, read: true } : entry)) ?? null)
+      api.markRead(item.id).catch(() => undefined)
     }
-    if (notification.post_id) {
-      router.push({ pathname: '/post/[id]', params: { id: notification.post_id } })
-    } else if (notification.actor) {
-      router.push({ pathname: '/user/[username]', params: { username: notification.actor.username } })
-    }
+    if (item.post_id) router.push(`/post/${item.post_id}`)
+    else if (item.actor) router.push(`/user/${item.actor.username}`)
   }
 
   async function markAll() {
-    setItems((previous) => previous.map((item) => ({ ...item, read: true })))
-    try {
-      await api.markAllRead()
-    } catch {
-      void load('refresh')
+    setItems((current) => current?.map((entry) => ({ ...entry, read: true })) ?? null)
+    api.markAllRead().catch(() => undefined)
+  }
+
+  const tone = (kind: string) => {
+    switch (TONE[kind]) {
+      case 'rose':
+        return { bg: theme.roseSoft, fg: theme.rose }
+      case 'repost':
+        return { bg: theme.accentSoft, fg: theme.repost }
+      case 'sky':
+        return { bg: theme.skySoft, fg: theme.sky }
+      default:
+        return { bg: theme.surfaceAlt2, fg: theme.muted }
     }
   }
 
-  const hasUnread = items.some((item) => !item.read)
-
   return (
-    <Screen>
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>Alerts</Text>
-        {hasUnread ? (
-          <Pressable onPress={markAll} hitSlop={8}>
-            <Text style={[styles.markAll, { color: theme.accent }]}>Mark all read</Text>
-          </Pressable>
-        ) : null}
+    <Screen edges={['top']}>
+      <View style={{ paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12, flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 26, fontWeight: '800', letterSpacing: -0.8, color: theme.text }}>
+            Notifications
+          </Text>
+          <Text style={{ fontSize: 13, color: theme.muted, marginTop: 2 }}>
+            {unread > 0 ? `${unread} unread` : 'You are all caught up'}
+          </Text>
+        </View>
+        {unread > 0 ? <Button label="Mark all read" variant="ghost" size="sm" onPress={markAll} /> : null}
       </View>
 
-      {loading ? (
-        <LoadingState label="Loading alerts" />
-      ) : error ? (
-        <ErrorState message={error} onRetry={() => load('first')} />
-      ) : (
+      {items === null && !error ? <FeedSkeleton rows={5} /> : null}
+      {error ? <ErrorState message={error} onRetry={load} /> : null}
+
+      {items ? (
         <FlatList
           data={items}
           keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={{ paddingBottom: 96 }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => load('refresh')}
-              tintColor={theme.accent}
+              tintColor={theme.muted}
+              onRefresh={async () => {
+                setRefreshing(true)
+                await load()
+                setRefreshing(false)
+              }}
             />
           }
-          ListEmptyComponent={
-            <EmptyState title="No alerts yet" hint="Likes, replies, follows and reposts land here." />
-          }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => open(item)}
-              style={({ pressed }) => [
-                styles.row,
-                {
-                  backgroundColor: item.read ? theme.surface : theme.accentSoft,
-                  borderColor: theme.border,
-                  opacity: pressed ? 0.8 : 1,
-                },
-              ]}
-            >
-              {item.actor ? <Avatar user={item.actor} size={38} /> : null}
-              <View style={styles.rowText}>
-                <Text style={[styles.rowTitle, { color: theme.text }]}>
-                  {item.actor ? displayName(item.actor) : 'Pulse'} {describe(item)}
-                </Text>
-                <Text style={[styles.rowMeta, { color: theme.muted }]}>
-                  {relativeTime(item.created_at)}
-                </Text>
-              </View>
-              <Ionicons
-                name={ICONS[item.kind] ?? 'notifications'}
-                size={18}
-                color={theme.accent}
-              />
-            </Pressable>
+          ListEmptyComponent={() => (
+            <EmptyState
+              icon={<BellIcon size={24} color={theme.muted} />}
+              title="No notifications yet"
+              description="Likes, replies and new followers will show up here."
+            />
           )}
+          renderItem={({ item }) => {
+            const colors = tone(item.kind)
+            return (
+              <Pressable
+                onPress={() => void open(item)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingHorizontal: 18,
+                  paddingVertical: 14,
+                  borderBottomWidth: 1,
+                  borderBottomColor: theme.border,
+                  backgroundColor: !item.read
+                    ? theme.accentSoft
+                    : pressed
+                      ? theme.hoverWash
+                      : 'transparent',
+                })}
+              >
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 11,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: colors.bg,
+                  }}
+                >
+                  <KindIcon kind={item.kind} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={2} style={{ fontSize: 14, lineHeight: 19, color: theme.text }}>
+                    {item.actor ? (
+                      <>
+                        <Text style={{ fontWeight: '700', color: theme.textStrong }}>{item.actor.display_name}</Text>{' '}
+                        {VERB[item.kind] ?? 'sent you a notification'}
+                      </>
+                    ) : (
+                      'A notification'
+                    )}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+                    {item.actor ? (
+                      <Text style={{ fontSize: 12.5, color: theme.faint }}>@{item.actor.username}</Text>
+                    ) : null}
+                    <Text style={{ fontSize: 12.5, color: theme.faint }}>·</Text>
+                    <RelativeTime iso={item.created_at} style={{ fontSize: 12.5, color: theme.faint }} />
+                  </View>
+                </View>
+                {item.actor ? <Avatar user={item.actor} size="sm" /> : null}
+              </Pressable>
+            )
+          }}
         />
-      )}
+      ) : null}
+
+      <ComposeFab />
     </Screen>
   )
 }
-
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6 },
-  markAll: { fontSize: 14, fontWeight: '700' },
-  list: { paddingHorizontal: 16, paddingBottom: 24, gap: 8 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-  },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 14, lineHeight: 19 },
-  rowMeta: { fontSize: 12 },
-})

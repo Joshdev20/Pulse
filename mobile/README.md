@@ -36,9 +36,11 @@ mobile/
 │   ├── post/[id].tsx           Post detail and replies
 │   ├── user/[username].tsx     Someone else's profile, follow and message
 │   ├── messages/[id].tsx       Conversation thread
+│   ├── search.tsx              Search posts and people
 │   └── +not-found.tsx
 ├── src/
-│   ├── components/             Avatar, PostCard, UserRow, shared UI states
+│   ├── components/             Avatar, PostCard, MediaGallery, ProfileHeader,
+│   │                           UserRow, FollowButton, ComposeFab, shared UI states
 │   ├── context/AuthContext.tsx Session state, sign in, sign up, sign out
 │   ├── lib/
 │   │   ├── api.ts              Every request to the backend

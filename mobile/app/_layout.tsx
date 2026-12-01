@@ -47,10 +47,11 @@ function RootNavigator() {
     >
       <Stack.Protected guard={!!user}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="compose" options={{ presentation: 'modal', headerShown: true, title: 'New post' }} />
-        <Stack.Screen name="post/[id]" options={{ headerShown: true, title: 'Post' }} />
-        <Stack.Screen name="user/[username]" options={{ headerShown: true, title: 'Profile' }} />
-        <Stack.Screen name="messages/[id]" options={{ headerShown: true, title: 'Conversation' }} />
+        <Stack.Screen name="compose" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="post/[id]" />
+        <Stack.Screen name="user/[username]" />
+        <Stack.Screen name="messages/[id]" />
+        <Stack.Screen name="search" />
       </Stack.Protected>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="(auth)" />

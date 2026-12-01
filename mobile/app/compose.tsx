@@ -1,159 +1,196 @@
-import { Ionicons } from '@expo/vector-icons'
-import { Image } from 'expo-image'
-import * as ImagePicker from 'expo-image-picker'
-import { router } from 'expo-router'
+/** The composer, with photos, a 2,000 character budget and an honest counter. */
 import { useState } from 'react'
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native'
-
-import { Button, Screen } from '@/components/UI'
-import { api, uploadMedia, type UploadAsset } from '@/lib/api'
+import { Image } from 'expo-image'
+import * as ImagePicker from 'expo-image-picker'
+import { router } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Avatar } from '@/components/Avatar'
+import { CloseIcon, ImageIcon } from '@/components/icons'
+import { useAuth } from '@/context/AuthContext'
+import { api, uploadMedia } from '@/lib/api'
 import { emitPostCreated } from '@/lib/events'
 import { useTheme } from '@/theme'
 
 const MAX_LENGTH = 2000
+const MAX_IMAGES = 4
 
 export default function ComposeScreen() {
   const theme = useTheme()
+  const insets = useSafeAreaInsets()
+  const { user } = useAuth()
   const [body, setBody] = useState('')
-  const [asset, setAsset] = useState<UploadAsset | null>(null)
+  const [assets, setAssets] = useState<ImagePicker.ImagePickerAsset[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function pickImage() {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!permission.granted) {
-      setError('Allow photo access in Settings to attach a picture.')
-      return
-    }
+  const remaining = MAX_LENGTH - body.length
+  const canPost = (body.trim().length > 0 || assets.length > 0) && remaining >= 0 && !busy
+
+  async function pick() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.85,
-      allowsMultipleSelection: false,
+      allowsMultipleSelection: true,
+      selectionLimit: MAX_IMAGES - assets.length,
+      quality: 0.9,
     })
-    if (result.canceled || !result.assets[0]) return
-    const picked = result.assets[0]
-    setAsset({
-      uri: picked.uri,
-      name: picked.fileName ?? `photo-${Date.now()}.jpg`,
-      type: picked.mimeType ?? 'image/jpeg',
-      file: picked.file,
-    })
-    setError(null)
+    if (!result.canceled) {
+      setAssets((current) => [...current, ...result.assets].slice(0, MAX_IMAGES))
+    }
   }
 
   async function publish() {
-    if (!body.trim() && !asset) {
-      setError('Write something or attach a photo first.')
-      return
-    }
+    if (!canPost) return
     setBusy(true)
     setError(null)
     try {
       const mediaIds: number[] = []
-      if (asset) {
-        const media = await uploadMedia(asset)
+      for (const asset of assets) {
+        const name = asset.fileName ?? `photo-${Date.now()}.jpg`
+        const type = asset.mimeType ?? 'image/jpeg'
+        const media = await uploadMedia({ uri: asset.uri, name, type })
         mediaIds.push(media.id)
       }
       await api.createPost(body.trim(), mediaIds)
       emitPostCreated()
       router.back()
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not publish the post.')
+      setError(caught instanceof Error ? caught.message : 'Could not publish that post')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Screen edges={['bottom']}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
+    <View style={{ flex: 1, backgroundColor: theme.bg, paddingTop: insets.top }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: theme.border,
+        }}
       >
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <TextInput
-            value={body}
-            onChangeText={setBody}
-            placeholder="What's happening?"
-            placeholderTextColor={theme.muted}
-            multiline
-            autoFocus
-            maxLength={MAX_LENGTH}
-            style={[styles.input, { color: theme.text }]}
-          />
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Close">
+          <CloseIcon size={22} color={theme.text} />
+        </Pressable>
+        <Text style={{ flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: theme.text }}>
+          New post
+        </Text>
+        <Pressable
+          onPress={() => void publish()}
+          disabled={!canPost}
+          style={{
+            paddingHorizontal: 16,
+            paddingVertical: 7,
+            borderRadius: 999,
+            backgroundColor: canPost ? theme.accent : theme.surfaceAlt2,
+          }}
+        >
+          {busy ? (
+            <ActivityIndicator size="small" color={theme.accentInk} />
+          ) : (
+            <Text style={{ fontSize: 14, fontWeight: '700', color: canPost ? theme.accentInk : theme.faint }}>
+              Post
+            </Text>
+          )}
+        </Pressable>
+      </View>
 
-          {asset ? (
-            <View style={styles.previewWrap}>
-              <Image source={{ uri: asset.uri }} style={styles.preview} contentFit="cover" />
-              <Pressable
-                onPress={() => setAsset(null)}
-                style={[styles.remove, { backgroundColor: theme.overlay }]}
-              >
-                <Ionicons name="close" size={18} color="#ffffff" />
-              </Pressable>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            {user ? <Avatar user={user} size="md" /> : null}
+            <TextInput
+              value={body}
+              onChangeText={setBody}
+              placeholder="What's happening?"
+              placeholderTextColor={theme.faint}
+              multiline
+              autoFocus
+              style={{ flex: 1, minHeight: 120, fontSize: 17, lineHeight: 24, color: theme.text }}
+            />
+          </View>
+
+          {assets.length > 0 ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {assets.map((asset) => (
+                <View key={asset.uri} style={{ width: '48%', aspectRatio: 1 }}>
+                  <Image
+                    source={{ uri: asset.uri }}
+                    style={{ width: '100%', height: '100%', borderRadius: 12 }}
+                    contentFit="cover"
+                  />
+                  <Pressable
+                    onPress={() => setAssets((current) => current.filter((entry) => entry.uri !== asset.uri))}
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      right: 6,
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      backgroundColor: theme.scrim,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    accessibilityLabel="Remove photo"
+                  >
+                    <CloseIcon size={14} color="#fff" />
+                  </Pressable>
+                </View>
+              ))}
             </View>
           ) : null}
 
-          {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
-
-          <View style={[styles.toolbar, { borderTopColor: theme.border }]}>
-            <Pressable onPress={pickImage} style={styles.toolButton} disabled={busy}>
-              <Ionicons name="image-outline" size={22} color={theme.accent} />
-              <Text style={[styles.toolLabel, { color: theme.muted }]}>
-                {asset ? 'Replace photo' : 'Add photo'}
-              </Text>
-            </Pressable>
-            <Text style={[styles.counter, { color: theme.muted }]}>
-              {body.length}/{MAX_LENGTH}
-            </Text>
-          </View>
-
-          <Button
-            label={busy ? 'Publishing' : 'Publish'}
-            onPress={publish}
-            loading={busy}
-            disabled={!body.trim() && !asset}
-          />
+          {error ? <Text style={{ color: theme.rose, fontSize: 13.5 }}>{error}</Text> : null}
         </ScrollView>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 18,
+            paddingVertical: 12,
+            paddingBottom: Math.max(insets.bottom, 12),
+            borderTopWidth: 1,
+            borderTopColor: theme.border,
+          }}
+        >
+          <Pressable
+            onPress={() => void pick()}
+            disabled={assets.length >= MAX_IMAGES}
+            hitSlop={8}
+            accessibilityLabel="Add photos"
+            style={{ opacity: assets.length >= MAX_IMAGES ? 0.4 : 1 }}
+          >
+            <ImageIcon size={21} color={theme.accent} />
+          </Pressable>
+          <View style={{ flex: 1 }} />
+          {remaining < 200 ? (
+            <Text
+              style={{
+                fontSize: 13,
+                fontWeight: '600',
+                color: remaining < 0 ? theme.rose : theme.muted,
+              }}
+            >
+              {remaining}
+            </Text>
+          ) : null}
+        </View>
       </KeyboardAvoidingView>
-    </Screen>
+    </View>
   )
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  content: { padding: 16, gap: 16 },
-  input: { fontSize: 18, lineHeight: 25, minHeight: 120, textAlignVertical: 'top', borderWidth: 0 },
-  previewWrap: { borderRadius: 14, overflow: 'hidden' },
-  preview: { width: '100%', aspectRatio: 4 / 3 },
-  remove: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  error: { fontSize: 14, fontWeight: '600' },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 12,
-  },
-  toolButton: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  toolLabel: { fontSize: 14, fontWeight: '600' },
-  counter: { fontSize: 13, flexShrink: 0 },
-})

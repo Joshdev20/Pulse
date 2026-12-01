@@ -1,52 +1,47 @@
-import { Ionicons } from '@expo/vector-icons'
-import { router, useLocalSearchParams } from 'expo-router'
+/** A post and its replies. */
 import { useCallback, useEffect, useState } from 'react'
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native'
-
-import { Avatar } from '@/components/Avatar'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Avatar, DisplayName } from '@/components/Avatar'
 import { PostCard } from '@/components/PostCard'
-import { ErrorState, LoadingState, Screen } from '@/components/UI'
+import { ErrorState, FeedSkeleton, RelativeTime } from '@/components/UI'
+import { ArrowLeftIcon, HeartIcon, ReplyIcon, SendIcon } from '@/components/icons'
+import { useAuth } from '@/context/AuthContext'
 import { api } from '@/lib/api'
-import { displayName, relativeTime } from '@/lib/format'
-import type { Comment, Post } from '@/lib/types'
+import { formatCount } from '@/lib/format'
 import { useTheme } from '@/theme'
+import type { Comment, Post } from '@/lib/types'
 
-export default function PostDetailScreen() {
+export default function PostScreen() {
   const theme = useTheme()
-  const params = useLocalSearchParams<{ id: string }>()
-  const postId = Number(params.id)
-
+  const insets = useSafeAreaInsets()
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const postId = Number(id)
+  const { user } = useAuth()
   const [post, setPost] = useState<Post | null>(null)
-  const [comments, setComments] = useState<Comment[]>([])
-  const [loading, setLoading] = useState(true)
+  const [comments, setComments] = useState<Comment[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [reply, setReply] = useState('')
+  const [draft, setDraft] = useState('')
+  const [replyTo, setReplyTo] = useState<Comment | null>(null)
   const [sending, setSending] = useState(false)
 
   const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
     try {
-      const [loadedPost, loadedComments] = await Promise.all([
-        api.getPost(postId),
-        api.comments(postId),
-      ])
+      setError(null)
+      const [loadedPost, loadedComments] = await Promise.all([api.getPost(postId), api.comments(postId)])
       setPost(loadedPost)
       setComments(loadedComments)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load this post.')
-    } finally {
-      setLoading(false)
+      setError(caught instanceof Error ? caught.message : 'Could not load this post')
     }
   }, [postId])
 
@@ -54,158 +49,221 @@ export default function PostDetailScreen() {
     void load()
   }, [load])
 
-  async function toggleLike(target: Post) {
-    if (!post) return
-    const optimistic: Post = {
-      ...post,
-      liked_by_me: !post.liked_by_me,
-      like_count: post.like_count + (post.liked_by_me ? -1 : 1),
-    }
-    setPost(optimistic)
-    try {
-      const updated = target.liked_by_me ? await api.unlikePost(target.id) : await api.likePost(target.id)
-      setPost(updated)
-    } catch {
-      setPost(post)
-    }
-  }
-
-  async function sendReply() {
-    if (!reply.trim() || sending) return
+  async function submit() {
+    const body = draft.trim()
+    if (!body || sending) return
     setSending(true)
     try {
-      const created = await api.addComment(postId, reply.trim())
-      setComments((previous) => [...previous, created])
-      setPost((previous) =>
-        previous ? { ...previous, comment_count: previous.comment_count + 1 } : previous,
-      )
-      setReply('')
-    } catch {
-      // The input keeps the text so the reply is not lost.
+      await api.addReply(postId, body, replyTo?.id)
+      setDraft('')
+      setReplyTo(null)
+      await load()
     } finally {
       setSending(false)
     }
   }
 
-  if (loading) return <Screen edges={['bottom']}><LoadingState label="Loading post" /></Screen>
-  if (error || !post) {
-    return (
-      <Screen edges={['bottom']}>
-        <ErrorState message={error ?? 'This post is no longer available.'} onRetry={load} />
-      </Screen>
+  async function likeComment(comment: Comment) {
+    setComments((current) =>
+      current?.map((entry) => (entry.id === comment.id ? {
+        ...entry,
+        liked_by_me: !entry.liked_by_me,
+        like_count: entry.like_count + (entry.liked_by_me ? -1 : 1),
+      } : entry)) ?? null,
     )
+    try {
+      await (comment.liked_by_me ? api.unlikeComment(comment.id) : api.likeComment(comment.id))
+    } catch {
+      await load()
+    }
   }
 
-  const flat = flattenComments(comments)
+  const total = comments?.reduce((sum, comment) => sum + 1 + comment.replies.length, 0) ?? 0
 
   return (
-    <Screen edges={['bottom']}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
+    <View style={{ flex: 1, backgroundColor: theme.bg, paddingTop: insets.top }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: theme.border,
+        }}
       >
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <PostCard
-            post={post}
-            onPressAuthor={() =>
-              router.push({
-                pathname: '/user/[username]',
-                params: { username: (post.repost_of ?? post).author.username },
-              })
-            }
-            onToggleLike={toggleLike}
-          />
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+          <ArrowLeftIcon size={22} color={theme.text} />
+        </Pressable>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }}>Post</Text>
+      </View>
 
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Replies · {post.comment_count}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={insets.top + 10}
+      >
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+          {error ? <ErrorState message={error} onRetry={load} /> : null}
+          {!post && !error ? <FeedSkeleton rows={2} /> : null}
+
+          {post ? (
+            <PostCard
+              post={post}
+              currentUserId={user?.id}
+              onChange={setPost}
+              onDeleted={() => router.back()}
+            />
+          ) : null}
+
+          <Text style={{ fontSize: 13, fontWeight: '700', color: theme.muted, paddingHorizontal: 18, paddingTop: 16 }}>
+            {total > 0 ? `${formatCount(total)} ${total === 1 ? 'reply' : 'replies'}` : 'No replies yet'}
           </Text>
 
-          {flat.length === 0 ? (
-            <Text style={[styles.empty, { color: theme.muted }]}>
-              No replies yet. Start the conversation.
-            </Text>
-          ) : (
-            flat.map(({ comment, depth }) => (
-              <View
-                key={comment.id}
-                style={[styles.comment, { marginLeft: Math.min(depth, 3) * 18 }]}
-              >
-                <Avatar user={comment.author} size={32} />
-                <View style={styles.commentBody}>
-                  <View style={styles.commentHead}>
-                    <Text style={[styles.commentName, { color: theme.text }]}>
-                      {displayName(comment.author)}
-                    </Text>
-                    <Text style={[styles.commentTime, { color: theme.muted }]}>
-                      {relativeTime(comment.created_at)}
-                    </Text>
-                  </View>
-                  <Text style={[styles.commentText, { color: theme.text }]}>{comment.body}</Text>
-                  <View style={styles.commentMeta}>
-                    <Ionicons name="heart-outline" size={13} color={theme.muted} />
-                    <Text style={[styles.commentTime, { color: theme.muted }]}>
-                      {comment.like_count}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            ))
-          )}
+          {comments?.map((comment) => (
+            <View key={comment.id}>
+              <CommentRow
+                comment={comment}
+                currentUserId={user?.id}
+                onReply={() => setReplyTo(comment)}
+                onLike={() => void likeComment(comment)}
+              />
+              {comment.replies.map((reply) => (
+                <CommentRow
+                  key={reply.id}
+                  comment={reply}
+                  nested
+                  currentUserId={user?.id}
+                  onReply={() => setReplyTo(comment)}
+                  onLike={() => void likeComment(reply)}
+                />
+              ))}
+            </View>
+          ))}
         </ScrollView>
 
-        <View style={[styles.composer, { borderTopColor: theme.border, backgroundColor: theme.surface }]}>
-          <TextInput
-            value={reply}
-            onChangeText={setReply}
-            placeholder="Add a reply"
-            placeholderTextColor={theme.muted}
-            style={[styles.input, { color: theme.text, backgroundColor: theme.surfaceAlt }]}
-            multiline
-            maxLength={1000}
-          />
-          <Pressable
-            onPress={sendReply}
-            disabled={!reply.trim() || sending}
-            style={[styles.send, { backgroundColor: theme.accent, opacity: reply.trim() && !sending ? 1 : 0.4 }]}
-          >
-            {sending ? (
-              <ActivityIndicator color={theme.accentInk} size="small" />
-            ) : (
-              <Ionicons name="arrow-up" size={18} color={theme.accentInk} />
-            )}
-          </Pressable>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: theme.border,
+            backgroundColor: theme.surface,
+            paddingBottom: Math.max(insets.bottom, 10),
+            paddingTop: 8,
+            paddingHorizontal: 12,
+          }}
+        >
+          {replyTo ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', paddingBottom: 6 }}>
+              <Text style={{ fontSize: 12.5, color: theme.muted, flex: 1 }} numberOfLines={1}>
+                Replying to @{replyTo.author.username}
+              </Text>
+              <Pressable onPress={() => setReplyTo(null)} hitSlop={8}>
+                <Text style={{ fontSize: 12.5, color: theme.accent, fontWeight: '600' }}>Cancel</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+            {user ? <Avatar user={user} size="sm" /> : null}
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Post your reply"
+              placeholderTextColor={theme.faint}
+              multiline
+              style={{
+                flex: 1,
+                maxHeight: 110,
+                backgroundColor: theme.surfaceAlt,
+                borderWidth: 1,
+                borderColor: theme.border,
+                borderRadius: 18,
+                paddingHorizontal: 14,
+                paddingVertical: 9,
+                fontSize: 15,
+                color: theme.text,
+              }}
+            />
+            <Pressable
+              onPress={() => void submit()}
+              disabled={!draft.trim() || sending}
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 19,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: theme.accent,
+                opacity: draft.trim() ? 1 : 0.4,
+              }}
+              accessibilityLabel="Reply"
+            >
+              <SendIcon size={18} color={theme.accentInk} />
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
-    </Screen>
+    </View>
   )
 }
 
-function flattenComments(list: Comment[], depth = 0): { comment: Comment; depth: number }[] {
-  return list.flatMap((comment) => [
-    { comment, depth },
-    ...flattenComments(comment.replies ?? [], depth + 1),
-  ])
+function CommentRow({
+  comment,
+  nested = false,
+  currentUserId,
+  onReply,
+  onLike,
+}: {
+  comment: Comment
+  nested?: boolean
+  currentUserId?: number
+  onReply: () => void
+  onLike: () => void
+}) {
+  const theme = useTheme()
+  return (
+    <Pressable
+      onPress={() => router.push(`/user/${comment.author.username}`)}
+      style={{
+        flexDirection: 'row',
+        gap: 12,
+        paddingHorizontal: 18,
+        paddingLeft: nested ? 60 : 18,
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.border,
+      }}
+    >
+      <Avatar user={comment.author} size={nested ? 'sm' : 'md'} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <DisplayName user={comment.author} size={14} />
+          <Text style={{ fontSize: 12.5, color: theme.muted }}>@{comment.author.username}</Text>
+          <Text style={{ color: theme.faint }}>·</Text>
+          <RelativeTime iso={comment.created_at} style={{ fontSize: 12.5, color: theme.muted }} />
+        </View>
+        <Text style={{ fontSize: 14.5, lineHeight: 20, color: theme.text, marginTop: 3 }}>{comment.body}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20, marginTop: 8 }}>
+          <Pressable onPress={onLike} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <HeartIcon
+              size={15}
+              color={comment.liked_by_me ? theme.rose : theme.muted}
+              filled={comment.liked_by_me}
+            />
+            {comment.like_count > 0 ? (
+              <Text style={{ fontSize: 12.5, color: comment.liked_by_me ? theme.rose : theme.muted }}>
+                {formatCount(comment.like_count)}
+              </Text>
+            ) : null}
+          </Pressable>
+          {currentUserId ? (
+            <Pressable onPress={onReply} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <ReplyIcon size={15} color={theme.muted} />
+              <Text style={{ fontSize: 12.5, color: theme.muted }}>Reply</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    </Pressable>
+  )
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  content: { padding: 16, paddingBottom: 24, gap: 12 },
-  sectionTitle: { fontSize: 16, fontWeight: '800', marginTop: 8 },
-  empty: { fontSize: 14 },
-  comment: { flexDirection: 'row', gap: 10 },
-  commentBody: { flex: 1, gap: 3 },
-  commentHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  commentName: { fontSize: 14, fontWeight: '700' },
-  commentTime: { fontSize: 12 },
-  commentText: { fontSize: 14, lineHeight: 20 },
-  commentMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 10,
-    padding: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  input: { flex: 1, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 120 },
-  send: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-})

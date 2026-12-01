@@ -1,175 +1,336 @@
-import { Ionicons } from '@expo/vector-icons'
-import { Image } from 'expo-image'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-
-import { Avatar } from '@/components/Avatar'
-import { mediaSource } from '@/lib/api'
-import { compactNumber, displayName, relativeTime } from '@/lib/format'
-import type { Media, Post } from '@/lib/types'
+/**
+ * A post, laid out like the web card: repost envelope, author line, body,
+ * media, and the same four actions plus the reach readout.
+ */
+import { useState } from 'react'
+import { Pressable, Share, Text, View } from 'react-native'
+import { router } from 'expo-router'
+import { Avatar, DisplayName } from '@/components/Avatar'
+import { MediaGallery } from '@/components/MediaGallery'
+import { MenuSheet, RelativeTime } from '@/components/UI'
+import {
+  CommentIcon,
+  EditIcon,
+  EyeIcon,
+  HeartIcon,
+  LinkIcon,
+  MoreIcon,
+  RepostIcon,
+  ShareIcon,
+  TrashIcon,
+  TranslateIcon,
+  WarningIcon,
+} from '@/components/icons'
+import { api } from '@/lib/api'
+import { formatCount, segmentBody } from '@/lib/format'
 import { useTheme } from '@/theme'
+import type { Post } from '@/lib/types'
 
-interface PostCardProps {
-  post: Post
-  onPress?: () => void
-  onPressAuthor?: () => void
-  onToggleLike?: (post: Post) => void
+export function PostText({ body, size = 15 }: { body: string; size?: number }) {
+  const theme = useTheme()
+  return (
+    <Text style={{ fontSize: size, lineHeight: size * 1.45, color: theme.text }}>
+      {segmentBody(body).map((segment, index) => {
+        if (segment.type === 'text') return <Text key={index}>{segment.value}</Text>
+        const isTag = segment.type === 'tag'
+        return (
+          <Text
+            key={index}
+            style={{ color: theme.accent, fontWeight: '600' }}
+            onPress={() =>
+              isTag
+                ? router.push({ pathname: '/search' as never, params: { q: `#${segment.value}` } })
+                : router.push(`/user/${segment.value}`)
+            }
+          >
+            {isTag ? '#' : '@'}
+            {segment.value}
+          </Text>
+        )
+      })}
+    </Text>
+  )
 }
 
-export function PostCard({ post, onPress, onPressAuthor, onToggleLike }: PostCardProps) {
+export function PostCard({
+  post,
+  currentUserId,
+  onChange,
+  onDeleted,
+  onEdit,
+  onPress,
+  onPressAuthor,
+  onToggleLike,
+  readOnly = false,
+}: {
+  post: Post
+  currentUserId?: number
+  onChange?: (post: Post) => void
+  onDeleted?: (id: number) => void
+  onEdit?: (post: Post) => void
+  onPress?: () => void
+  /** Kept for the screens that still own their own like handling. */
+  onPressAuthor?: () => void
+  onToggleLike?: (post: Post) => void
+  readOnly?: boolean
+}) {
   const theme = useTheme()
-  const shown = post.repost_of ?? post
-  const media = shown.media[0]
+  const [menu, setMenu] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [translated, setTranslated] = useState<string | null>(null)
+  const [translating, setTranslating] = useState(false)
+
+  const content = post.repost_of ?? post
+  const isRepost = post.repost_of !== null
+  const isOwn = currentUserId === content.author.id
+  const isOwnPost = currentUserId === post.author.id
+
+  async function toggleLike() {
+    if (readOnly || busy) return
+    if (onToggleLike) return onToggleLike(content)
+    setBusy(true)
+    const optimistic: Post = {
+      ...content,
+      liked_by_me: !content.liked_by_me,
+      like_count: content.like_count + (content.liked_by_me ? -1 : 1),
+    }
+    onChange?.(optimistic)
+    try {
+      onChange?.(content.liked_by_me ? await api.unlikePost(content.id) : await api.likePost(content.id))
+    } catch {
+      onChange?.(content)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleRepost() {
+    if (readOnly || busy) return
+    setBusy(true)
+    try {
+      onChange?.(content.reposted_by_me ? await api.unrepostPost(content.id) : await api.repostPost(content.id))
+    } catch {
+      // A refused repost leaves the card as it was.
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    if (isRepost) return toggleRepost()
+    try {
+      await api.deletePost(content.id)
+      onDeleted?.(content.id)
+    } catch {
+      // Deletion is refused when the session expired; the row stays.
+    }
+  }
+
+  async function translate() {
+    if (translated) {
+      setTranslated(null)
+      return
+    }
+    setTranslating(true)
+    try {
+      const result = await api.translatePost(content.id)
+      if (result.translated) setTranslated(result.translated)
+    } finally {
+      setTranslating(false)
+    }
+  }
+
+  const canTranslate = Boolean(content.language && content.language !== 'en' && content.body)
 
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [
-        styles.card,
-        { backgroundColor: theme.surface, borderColor: theme.border, opacity: pressed ? 0.85 : 1 },
+        { paddingHorizontal: 18, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.border },
+        pressed && { backgroundColor: theme.hoverWash },
       ]}
     >
-      {post.repost_of ? (
-        <View style={styles.repostRow}>
-          <Ionicons name="repeat" size={14} color={theme.muted} />
-          <Text style={[styles.repostLabel, { color: theme.muted }]}>
-            {displayName(post.author)} reposted
+      {isRepost ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, marginLeft: 40 }}>
+          <RepostIcon size={13} color={theme.muted} />
+          <Text style={{ fontSize: 12.5, color: theme.muted }}>
+            <Text style={{ fontWeight: '700', color: theme.text }}>{post.author.display_name}</Text> reposted
           </Text>
         </View>
       ) : null}
 
-      <View style={styles.header}>
-        <Pressable onPress={onPressAuthor} disabled={!onPressAuthor} hitSlop={6}>
-          <Avatar user={shown.author} />
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Pressable onPress={onPressAuthor ?? (() => router.push(`/user/${content.author.username}`))}>
+          <Avatar user={content.author} size="md" />
         </Pressable>
-        <View style={styles.headerText}>
-          <View style={styles.nameRow}>
-            <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
-              {displayName(shown.author)}
+
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Pressable
+              onPress={() => router.push(`/user/${content.author.username}`)}
+              style={{ flexShrink: 0, maxWidth: '58%' }}
+            >
+              <DisplayName user={content.author} />
+            </Pressable>
+            <Text numberOfLines={1} style={{ fontSize: 13.5, color: theme.muted, flexShrink: 1, minWidth: 0 }}>
+              @{content.author.username}
             </Text>
-            {shown.author.is_verified ? (
-              <Ionicons name="checkmark-circle" size={15} color={theme.accent} />
-            ) : null}
+            <Text style={{ color: theme.faint }}>·</Text>
+            <RelativeTime iso={content.created_at} style={{ fontSize: 13.5, color: theme.muted }} />
+            <View style={{ flex: 1 }} />
+            <Pressable onPress={() => setMenu(true)} hitSlop={8} accessibilityLabel="Post actions">
+              <MoreIcon size={18} color={theme.muted} />
+            </Pressable>
           </View>
-          <Text style={[styles.meta, { color: theme.muted }]}>
-            @{shown.author.username} · {relativeTime(shown.created_at)}
-          </Text>
+
+          {content.body ? (
+            <View style={{ marginTop: 5 }}>
+              <PostText body={translated ?? content.body} />
+              {canTranslate ? (
+                <Pressable
+                  onPress={translate}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 7 }}
+                >
+                  <TranslateIcon size={14} color={theme.muted} />
+                  <Text style={{ fontSize: 12.5, color: theme.muted, fontWeight: '600' }}>
+                    {translating ? 'Translating…' : translated ? 'Show original' : 'Translate'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <MediaGallery items={content.media} />
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>
+            <Action
+              icon={<CommentIcon size={17} color={theme.muted} />}
+              count={content.comment_count}
+              onPress={() => router.push(`/post/${content.id}`)}
+              label="Comments"
+            />
+            <Action
+              icon={
+                <HeartIcon
+                  size={17}
+                  color={content.liked_by_me ? theme.rose : theme.muted}
+                  filled={content.liked_by_me}
+                />
+              }
+              count={content.like_count}
+              onPress={toggleLike}
+              label={content.liked_by_me ? 'Unlike' : 'Like'}
+              tint={content.liked_by_me ? theme.rose : undefined}
+            />
+            {!isOwn ? (
+              <Action
+                icon={
+                  <RepostIcon
+                    size={17}
+                    color={content.reposted_by_me ? theme.repost : theme.muted}
+                    active={content.reposted_by_me}
+                  />
+                }
+                count={content.repost_count}
+                onPress={toggleRepost}
+                label="Repost"
+                tint={content.reposted_by_me ? theme.repost : undefined}
+              />
+            ) : null}
+            <Action
+              icon={<ShareIcon size={17} color={theme.muted} />}
+              onPress={() =>
+                Share.share({
+                  message: `${content.author.display_name} on Pulse: https://pulse-hazel-nine.vercel.app/post/${content.id}`,
+                })
+              }
+              label="Share"
+            />
+            <View style={{ flex: 1 }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <EyeIcon size={16} color={theme.faint} />
+              <Text style={{ fontSize: 13, color: theme.faint }}>{formatCount(content.view_count)}</Text>
+            </View>
+          </View>
         </View>
       </View>
 
-      {shown.body ? <PostBody body={shown.body} /> : null}
-
-      {media ? <PostMedia media={media} /> : null}
-
-      <View style={[styles.actions, { borderTopColor: theme.border }]}>
-        <Action
-          icon={shown.liked_by_me ? 'heart' : 'heart-outline'}
-          color={shown.liked_by_me ? theme.danger : theme.muted}
-          label={compactNumber(shown.like_count)}
-          onPress={onToggleLike ? () => onToggleLike(shown) : undefined}
-        />
-        <Action
-          icon="chatbubble-outline"
-          color={theme.muted}
-          label={compactNumber(shown.comment_count)}
-          onPress={onPress}
-        />
-        <Action
-          icon="repeat-outline"
-          color={theme.muted}
-          label={compactNumber(shown.repost_count)}
-        />
-      </View>
+      <MenuSheet
+        visible={menu}
+        onClose={() => setMenu(false)}
+        items={[
+          {
+            label: 'Copy link',
+            icon: <LinkIcon size={16} color={theme.text} />,
+            onPress: () => Share.share({ message: `https://pulse-hazel-nine.vercel.app/post/${content.id}` }),
+          },
+          ...(!isOwnPost && !readOnly
+            ? [
+                {
+                  label: 'Report post',
+                  icon: <WarningIcon size={16} color={theme.rose} />,
+                  danger: true,
+                  onPress: () => api.reportPost(content.id, 'other').catch(() => undefined),
+                },
+              ]
+            : []),
+          ...(isOwnPost && !isRepost
+            ? [
+                {
+                  label: 'Edit post',
+                  icon: <EditIcon size={16} color={theme.text} />,
+                  onPress: () => onEdit?.(content),
+                },
+              ]
+            : []),
+          ...(isOwnPost
+            ? [
+                {
+                  label: isRepost ? 'Undo repost' : 'Delete post',
+                  icon: <TrashIcon size={16} color={theme.rose} />,
+                  danger: true,
+                  onPress: remove,
+                },
+              ]
+            : []),
+        ]}
+      />
     </Pressable>
-  )
-}
-
-function PostBody({ body }: { body: string }) {
-  const theme = useTheme()
-  const parts = body.split(/(#[\p{L}\p{N}_]+|@[\p{L}\p{N}_.]+)/gu)
-
-  return (
-    <Text style={[styles.body, { color: theme.text }]}>
-      {parts.map((part, index) =>
-        part.startsWith('#') || part.startsWith('@') ? (
-          <Text key={index} style={{ color: theme.accent }}>
-            {part}
-          </Text>
-        ) : (
-          part
-        ),
-      )}
-    </Text>
-  )
-}
-
-function PostMedia({ media }: { media: Media }) {
-  const theme = useTheme()
-  const source = mediaSource(media.kind === 'video' ? media.poster_url : media.url)
-  if (!source) {
-    return (
-      <View style={[styles.mediaPlaceholder, { backgroundColor: theme.surfaceAlt }]}>
-        <Ionicons name={media.kind === 'video' ? 'videocam' : 'image'} size={28} color={theme.muted} />
-        <Text style={[styles.meta, { color: theme.muted }]}>{media.kind} attachment</Text>
-      </View>
-    )
-  }
-
-  const ratio = media.width && media.height ? media.width / media.height : 4 / 3
-  return (
-    <Image
-      source={source}
-      style={[styles.media, { aspectRatio: Math.min(Math.max(ratio, 0.6), 2.2) }]}
-      contentFit="cover"
-      transition={180}
-      accessibilityLabel={media.alt_text || 'Post attachment'}
-    />
   )
 }
 
 function Action({
   icon,
-  color,
-  label,
+  count,
   onPress,
+  label,
+  tint,
 }: {
-  icon: keyof typeof Ionicons.glyphMap
-  color: string
+  icon: React.ReactNode
+  count?: number
+  onPress: () => void
   label: string
-  onPress?: () => void
+  tint?: string
 }) {
   const theme = useTheme()
   return (
-    <Pressable onPress={onPress} disabled={!onPress} hitSlop={8} style={styles.action}>
-      <Ionicons name={icon} size={19} color={color} />
-      <Text style={[styles.actionLabel, { color: theme.muted }]}>{label}</Text>
+    <Pressable
+      onPress={onPress}
+      accessibilityLabel={label}
+      hitSlop={8}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingVertical: 6,
+        paddingRight: 22,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      {icon}
+      {count ? (
+        <Text style={{ fontSize: 13, fontWeight: '600', color: tint ?? theme.muted }}>{formatCount(count)}</Text>
+      ) : null}
     </Pressable>
   )
 }
-
-const styles = StyleSheet.create({
-  card: {
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-    gap: 10,
-  },
-  repostRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 2 },
-  repostLabel: { fontSize: 12, fontWeight: '600' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  headerText: { flex: 1, gap: 2 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  name: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
-  meta: { fontSize: 13 },
-  body: { fontSize: 15, lineHeight: 21 },
-  media: { width: '100%', borderRadius: 12, backgroundColor: '#00000010' },
-  mediaPlaceholder: {
-    height: 160,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  actions: { flexDirection: 'row', gap: 28, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  actionLabel: { fontSize: 13, fontWeight: '600' },
-})

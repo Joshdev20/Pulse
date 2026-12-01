@@ -1,200 +1,212 @@
-import { Ionicons } from '@expo/vector-icons'
-import { useFocusEffect, useLocalSearchParams } from 'expo-router'
+/** One conversation: bubbles, day stamps, send box and read receipts. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native'
-
-import { ErrorState, LoadingState, Screen } from '@/components/UI'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Image } from 'expo-image'
+import { Avatar, DisplayName } from '@/components/Avatar'
+import { mediaSource } from '@/lib/api'
 import { api } from '@/lib/api'
 import { clockTime } from '@/lib/format'
-import type { Message } from '@/lib/types'
 import { useTheme } from '@/theme'
+import { ArrowLeftIcon, SendIcon } from '@/components/icons'
+import type { Message } from '@/lib/types'
 
 export default function ConversationScreen() {
   const theme = useTheme()
-  const params = useLocalSearchParams<{ id: string }>()
-  const conversationId = Number(params.id)
-
-  const [messages, setMessages] = useState<Message[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const insets = useSafeAreaInsets()
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const conversationId = Number(id)
+  const [messages, setMessages] = useState<Message[] | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const listRef = useRef<FlatList<Message>>(null)
 
   const load = useCallback(async () => {
-    setError(null)
     try {
-      const loaded = await api.messages(conversationId)
-      setMessages(loaded)
-      void api.markConversationRead(conversationId).catch(() => undefined)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load this conversation.')
-    } finally {
-      setLoading(false)
+      const next = await api.messages(conversationId, 100)
+      // Chat reads oldest at the top regardless of the order the API uses.
+      setMessages([...next].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)))
+      api.markConversationRead(conversationId).catch(() => undefined)
+    } catch {
+      setMessages([])
     }
   }, [conversationId])
 
   useEffect(() => {
     void load()
+    const timer = setInterval(() => void load(), 5000)
+    return () => clearInterval(timer)
   }, [load])
-
-  useFocusEffect(
-    useCallback(() => {
-      const interval = setInterval(() => {
-        api
-          .messages(conversationId)
-          .then((loaded) => {
-            setMessages((previous) => {
-              const newest = loaded[loaded.length - 1]
-              const current = previous[previous.length - 1]
-              if (newest && current && newest.id === current.id) return previous
-              void api.markConversationRead(conversationId).catch(() => undefined)
-              return loaded
-            })
-          })
-          .catch(() => undefined)
-      }, 8000)
-      return () => clearInterval(interval)
-    }, [conversationId]),
-  )
 
   async function send() {
     const body = draft.trim()
     if (!body || sending) return
     setSending(true)
+    setDraft('')
     try {
-      const created = await api.sendMessage(conversationId, body)
-      setMessages((previous) => [...previous, created])
-      setDraft('')
+      const created = await api.sendMessageFull(conversationId, body)
+      setMessages((current) => (current ? [...current, created] : [created]))
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }))
     } catch {
-      // Keep the draft so the message is not lost.
+      setDraft(body)
     } finally {
       setSending(false)
     }
   }
 
-  if (loading) {
-    return (
-      <Screen edges={['bottom']}>
-        <LoadingState label="Opening conversation" />
-      </Screen>
-    )
-  }
-
-  if (error) {
-    return (
-      <Screen edges={['bottom']}>
-        <ErrorState message={error} onRetry={load} />
-      </Screen>
-    )
-  }
+  const partner = messages?.find((message) => !message.mine)?.sender
 
   return (
-    <Screen edges={['bottom']}>
+    <View style={{ flex: 1, backgroundColor: theme.bg, paddingTop: insets.top }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: theme.border,
+        }}
+      >
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+          <ArrowLeftIcon size={22} color={theme.text} />
+        </Pressable>
+        {partner ? (
+          <>
+            <Avatar user={partner} size="sm" />
+            <View style={{ flex: 1 }}>
+              <DisplayName user={partner} size={15} />
+              <Text style={{ fontSize: 12, color: theme.faint }}>@{partner.username}</Text>
+            </View>
+          </>
+        ) : (
+          <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }}>Conversation</Text>
+        )}
+      </View>
+
       <KeyboardAvoidingView
+        style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
+        keyboardVerticalOffset={insets.top + 8}
       >
         <FlatList
           ref={listRef}
-          data={messages}
+          data={messages ?? []}
           keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={{ padding: 16, paddingBottom: 20, gap: 8, flexGrow: 1 }}
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          ListEmptyComponent={
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 }}>
+              <Text style={{ color: theme.muted, fontSize: 14 }}>No messages yet. Say hello.</Text>
+            </View>
+          }
           renderItem={({ item }) => (
-            <View
-              style={[
-                styles.bubbleRow,
-                { justifyContent: item.mine ? 'flex-end' : 'flex-start' },
-              ]}
-            >
+            <View style={{ alignItems: item.mine ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
               <View
-                style={[
-                  styles.bubble,
-                  {
-                    backgroundColor: item.mine ? theme.accent : theme.surface,
-                    borderColor: theme.border,
-                    borderTopRightRadius: item.mine ? 4 : 16,
-                    borderTopLeftRadius: item.mine ? 16 : 4,
-                  },
-                ]}
+                style={{
+                  backgroundColor: item.mine ? theme.accent : theme.surfaceAlt,
+                  borderWidth: item.mine ? 0 : 1,
+                  borderColor: theme.border,
+                  borderRadius: 18,
+                  borderBottomRightRadius: item.mine ? 6 : 18,
+                  borderBottomLeftRadius: item.mine ? 18 : 6,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                }}
               >
+                {item.sticker ? <Text style={{ fontSize: 44 }}>{item.sticker}</Text> : null}
                 {item.body ? (
-                  <Text style={[styles.text, { color: item.mine ? theme.accentInk : theme.text }]}>
+                  <Text style={{ fontSize: 15, lineHeight: 21, color: item.mine ? theme.accentInk : theme.text }}>
                     {item.body}
                   </Text>
-                ) : (
-                  <Text style={[styles.text, { color: theme.muted }]}>Attachment</Text>
+                ) : null}
+                {item.media.map((media) =>
+                  media.kind === 'image' ? (
+                    <Image
+                      key={media.id}
+                      source={mediaSource(media.url)}
+                      style={{ width: 180, height: 180, borderRadius: 12, marginTop: 4 }}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <Text
+                      key={media.id}
+                      style={{ fontSize: 13.5, color: item.mine ? theme.accentInk : theme.muted, marginTop: 4 }}
+                    >
+                      {media.kind === 'video' ? 'Video attachment' : 'Audio attachment'}
+                    </Text>
+                  ),
                 )}
-                <Text
-                  style={[
-                    styles.time,
-                    { color: item.mine ? theme.accentInk : theme.muted, opacity: 0.7 },
-                  ]}
-                >
-                  {clockTime(item.created_at)}
-                </Text>
               </View>
+              <Text style={{ fontSize: 11, color: theme.faint, marginTop: 3 }}>
+                {clockTime(item.created_at)}
+                {item.edited_at ? ' · edited' : ''}
+                {item.mine && item.read_by_partner ? ' · read' : ''}
+              </Text>
             </View>
           )}
         />
 
         <View
-          style={[styles.composer, { borderTopColor: theme.border, backgroundColor: theme.surface }]}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+            gap: 8,
+            paddingHorizontal: 12,
+            paddingTop: 8,
+            paddingBottom: Math.max(insets.bottom, 10),
+            borderTopWidth: 1,
+            borderTopColor: theme.border,
+            backgroundColor: theme.surface,
+          }}
         >
           <TextInput
             value={draft}
             onChangeText={setDraft}
             placeholder="Message"
-            placeholderTextColor={theme.muted}
-            style={[styles.input, { color: theme.text, backgroundColor: theme.surfaceAlt }]}
+            placeholderTextColor={theme.faint}
             multiline
-            maxLength={4000}
+            style={{
+              flex: 1,
+              maxHeight: 120,
+              backgroundColor: theme.surfaceAlt,
+              borderWidth: 1,
+              borderColor: theme.border,
+              borderRadius: 18,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              fontSize: 15,
+              color: theme.text,
+            }}
           />
           <Pressable
-            onPress={send}
+            onPress={() => void send()}
             disabled={!draft.trim() || sending}
-            style={[
-              styles.send,
-              { backgroundColor: theme.accent, opacity: draft.trim() && !sending ? 1 : 0.4 },
-            ]}
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: theme.accent,
+              opacity: draft.trim() ? 1 : 0.4,
+            }}
+            accessibilityLabel="Send"
           >
-            {sending ? (
-              <ActivityIndicator color={theme.accentInk} size="small" />
-            ) : (
-              <Ionicons name="arrow-up" size={18} color={theme.accentInk} />
-            )}
+            <SendIcon size={19} color={theme.accentInk} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
-    </Screen>
+    </View>
   )
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  list: { padding: 16, gap: 8, flexGrow: 1 },
-  bubbleRow: { flexDirection: 'row' },
-  bubble: { maxWidth: '80%', borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 8, gap: 4 },
-  text: { fontSize: 15, lineHeight: 20 },
-  time: { fontSize: 11, alignSelf: 'flex-end' },
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 10,
-    padding: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  input: { flex: 1, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 120 },
-  send: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-})

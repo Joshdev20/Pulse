@@ -1,219 +1,192 @@
-import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
+/** Explore: latest posts, suggested people and trending topics. */
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-
+import { FlatList, Pressable, ScrollView, Text, View } from 'react-native'
+import { router } from 'expo-router'
 import { PostCard } from '@/components/PostCard'
-import { EmptyState, ErrorState, LoadingState, Screen } from '@/components/UI'
 import { UserRow } from '@/components/UserRow'
+import { ComposeFab } from '@/components/ComposeFab'
+import { EmptyState, ErrorState, FeedSkeleton, Screen, Spinner, Tabs } from '@/components/UI'
+import { SearchIcon, SparkIcon, TrendIcon } from '@/components/icons'
+import { useAuth } from '@/context/AuthContext'
 import { api } from '@/lib/api'
-import type { Post, TrendingTag, User } from '@/lib/types'
+import { formatCount } from '@/lib/format'
+import type { Post, SuggestedUser, TrendingTag } from '@/lib/types'
+import { usePostFeed } from '@/lib/usePostFeed'
 import { useTheme } from '@/theme'
+
+type Tab = 'posts' | 'people' | 'tags'
 
 export default function ExploreScreen() {
   const theme = useTheme()
-  const [query, setQuery] = useState('')
-  const [debounced, setDebounced] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [users, setUsers] = useState<User[]>([])
-  const [posts, setPosts] = useState<Post[]>([])
-  const [tags, setTags] = useState<TrendingTag[]>([])
-  const [people, setPeople] = useState<User[]>([])
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(query.trim()), 350)
-    return () => clearTimeout(timer)
-  }, [query])
-
-  useEffect(() => {
-    let active = true
-
-    async function run() {
-      setLoading(true)
-      setError(null)
-      try {
-        if (!debounced) {
-          const [tagList, peopleList] = await Promise.all([
-            api.trendingTags(12),
-            api.trendingPeople(5),
-          ])
-          if (!active) return
-          setTags(tagList)
-          setPeople(peopleList)
-          setUsers([])
-          setPosts([])
-        } else {
-          const [foundUsers, foundPosts] = await Promise.all([
-            api.searchUsers(debounced),
-            api.searchPosts(debounced),
-          ])
-          if (!active) return
-          setUsers(foundUsers)
-          setPosts(foundPosts)
-          setTags([])
-          setPeople([])
-        }
-      } catch (caught) {
-        if (active) setError(caught instanceof Error ? caught.message : 'Search failed.')
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-
-    void run()
-    return () => {
-      active = false
-    }
-  }, [debounced])
-
-  const searching = debounced.length > 0
-  const nothingFound = searching && users.length === 0 && posts.length === 0
+  const [tab, setTab] = useState<Tab>('posts')
 
   return (
-    <Screen>
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>Explore</Text>
-        <View
-          style={[styles.search, { backgroundColor: theme.surface, borderColor: theme.border }]}
-        >
-          <Ionicons name="search" size={18} color={theme.muted} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search posts and people"
-            placeholderTextColor={theme.muted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            style={[styles.searchInput, { color: theme.text }]}
-          />
-          {query ? (
-            <Pressable onPress={() => setQuery('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={18} color={theme.muted} />
-            </Pressable>
-          ) : null}
+    <Screen edges={['top']}>
+      <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 26, fontWeight: '800', letterSpacing: -0.8, color: theme.text }}>Explore</Text>
+            <Text style={{ fontSize: 13, color: theme.muted, marginTop: 2 }}>
+              Discover posts, people and topics
+            </Text>
+          </View>
+          <Pressable onPress={() => router.push('/search' as never)} hitSlop={8} accessibilityLabel="Search">
+            <SearchIcon size={20} color={theme.text} />
+          </Pressable>
         </View>
       </View>
 
-      {loading ? (
-        <LoadingState label={searching ? 'Searching' : 'Finding what is popular'} />
-      ) : error ? (
-        <ErrorState message={error} />
-      ) : (
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {!searching ? (
-            <>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Trending topics</Text>
-              {tags.length === 0 ? (
-                <Text style={[styles.hint, { color: theme.muted }]}>
-                  No hashtags have been used yet.
-                </Text>
-              ) : (
-                <View style={styles.tags}>
-                  {tags.map((tag) => (
-                    <Pressable
-                      key={tag.name}
-                      onPress={() => setQuery(tag.name)}
-                      style={[styles.tag, { backgroundColor: theme.accentSoft }]}
-                    >
-                      <Text style={[styles.tagLabel, { color: theme.accent }]}>#{tag.name}</Text>
-                      <Text style={[styles.tagCount, { color: theme.muted }]}>{tag.uses}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'posts', label: 'Latest' },
+          { value: 'people', label: 'People' },
+          { value: 'tags', label: 'Topics' },
+        ]}
+      />
 
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Popular people</Text>
-              {people.length === 0 ? (
-                <Text style={[styles.hint, { color: theme.muted }]}>Nobody to show yet.</Text>
-              ) : (
-                people.map((person) => (
-                  <UserRow
-                    key={person.id}
-                    user={person}
-                    subtitle={`${person.follower_count} followers`}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/user/[username]',
-                        params: { username: person.username },
-                      })
-                    }
-                  />
-                ))
-              )}
-            </>
-          ) : nothingFound ? (
-            <EmptyState title="No matches" hint={`Nothing found for “${debounced}”.`} />
-          ) : (
-            <>
-              {users.length > 0 ? (
-                <>
-                  <Text style={[styles.sectionTitle, { color: theme.text }]}>People</Text>
-                  {users.map((person) => (
-                    <UserRow
-                      key={person.id}
-                      user={person}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/user/[username]',
-                          params: { username: person.username },
-                        })
-                      }
-                    />
-                  ))}
-                </>
-              ) : null}
+      {tab === 'posts' ? <LatestPosts /> : null}
+      {tab === 'people' ? <People /> : null}
+      {tab === 'tags' ? <Topics /> : null}
 
-              {posts.length > 0 ? (
-                <>
-                  <Text style={[styles.sectionTitle, { color: theme.text }]}>Posts</Text>
-                  <View style={styles.posts}>
-                    {posts.map((post) => (
-                      <PostCard
-                        key={post.id}
-                        post={post}
-                        onPress={() =>
-                          router.push({ pathname: '/post/[id]', params: { id: post.id } })
-                        }
-                        onPressAuthor={() =>
-                          router.push({
-                            pathname: '/user/[username]',
-                            params: { username: (post.repost_of ?? post).author.username },
-                          })
-                        }
-                      />
-                    ))}
-                  </View>
-                </>
-              ) : null}
-            </>
-          )}
-        </ScrollView>
-      )}
+      <ComposeFab />
     </Screen>
   )
 }
 
-const styles = StyleSheet.create({
-  header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 12 },
-  title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6 },
-  search: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  searchInput: { flex: 1, fontSize: 15 },
-  content: { paddingHorizontal: 16, paddingBottom: 32, gap: 8 },
-  sectionTitle: { fontSize: 17, fontWeight: '800', marginTop: 12 },
-  hint: { fontSize: 14 },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  tag: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999 },
-  tagLabel: { fontSize: 14, fontWeight: '700' },
-  tagCount: { fontSize: 12 },
-  posts: { gap: 12, marginTop: 4 },
-})
+function LatestPosts() {
+  const theme = useTheme()
+  const { user } = useAuth()
+  const feed = usePostFeed('explore', (page) => api.feed('all', page))
+
+  if (feed.status === 'loading') return <FeedSkeleton rows={5} />
+  if (feed.status === 'error') return <ErrorState message={feed.error ?? ''} onRetry={feed.refresh} />
+
+  return (
+    <FlatList
+      data={feed.posts}
+      keyExtractor={(item) => String(item.id)}
+      renderItem={({ item }) => (
+        <PostCard
+          post={item}
+          currentUserId={user?.id}
+          onChange={feed.replacePost}
+          onDeleted={feed.removePost}
+          onPress={() => router.push(`/post/${item.id}`)}
+        />
+      )}
+      contentContainerStyle={{ paddingBottom: 96 }}
+      onEndReached={feed.loadMore}
+      onEndReachedThreshold={0.6}
+      ListFooterComponent={
+        feed.loadingMore ? (
+          <View style={{ paddingVertical: 20 }}>
+            <Spinner />
+          </View>
+        ) : undefined
+      }
+      ListEmptyComponent={() => (
+        <EmptyState
+          icon={<SparkIcon size={24} color={theme.muted} />}
+          title="Nothing here yet"
+          description="Once people start posting, their updates will show up here."
+        />
+      )}
+    />
+  )
+}
+
+function People() {
+  const theme = useTheme()
+  const [people, setPeople] = useState<SuggestedUser[] | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    api
+      .suggested(12)
+      .then(setPeople)
+      .catch(() => setFailed(true))
+  }, [])
+
+  if (failed) return <ErrorState message="Could not load suggestions." />
+  if (people === null) return <FeedSkeleton rows={4} />
+  if (people.length === 0) {
+    return (
+      <EmptyState
+        icon={<SparkIcon size={24} color={theme.muted} />}
+        title="No suggestions"
+        description="You are already following everyone we could find."
+      />
+    )
+  }
+
+  return (
+    <FlatList
+      data={people}
+      keyExtractor={(item) => String(item.user.id)}
+      renderItem={({ item }) => (
+        <UserRow
+          user={item.user}
+          reason={item.reason}
+          onChanged={(updated) =>
+            setPeople((current) =>
+              current?.map((entry) => (entry.user.id === updated.id ? { ...entry, user: updated } : entry)) ?? null,
+            )
+          }
+        />
+      )}
+      contentContainerStyle={{ paddingBottom: 96 }}
+    />
+  )
+}
+
+function Topics() {
+  const theme = useTheme()
+  const [tags, setTags] = useState<TrendingTag[] | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    api
+      .trendingTags(24)
+      .then(setTags)
+      .catch(() => setFailed(true))
+  }, [])
+
+  if (failed) return <ErrorState message="Could not load topics." />
+  if (tags === null) return <FeedSkeleton rows={3} />
+  if (tags.length === 0) {
+    return (
+      <EmptyState
+        icon={<TrendIcon size={24} color={theme.muted} />}
+        title="No topics yet"
+        description="Hashtags appear here once people start using them in posts."
+      />
+    )
+  }
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 18, flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+      {tags.map((tag) => (
+        <Pressable
+          key={tag.name}
+          onPress={() => router.push({ pathname: '/search' as never, params: { q: `#${tag.name}` } })}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 14,
+            paddingVertical: 9,
+            borderRadius: 999,
+            backgroundColor: theme.surfaceAlt,
+            borderWidth: 1,
+            borderColor: theme.border,
+          }}
+        >
+          <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>#{tag.name}</Text>
+          <Text style={{ fontSize: 12, color: theme.faint }}>{formatCount(tag.uses)}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  )
+}

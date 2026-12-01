@@ -28,6 +28,15 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://pulse-api-y16m.onrender.com"
       }
+    },
+    "simulator": {
+      "distribution": "internal",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://pulse-api-y16m.onrender.com"
+      }
     }
   },
   "submit": {
