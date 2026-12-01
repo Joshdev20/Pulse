@@ -6,7 +6,7 @@ import { ProfileHeader } from '@/components/ProfileHeader'
 import { PostCard } from '@/components/PostCard'
 import { Button, EmptyState, FeedSkeleton, ErrorState, MenuSheet, Screen, Tabs } from '@/components/UI'
 import { ComposeFab } from '@/components/ComposeFab'
-import { ComposeIcon, MoonIcon, SunIcon, TrashIcon, UserIcon } from '@/components/icons'
+import { ComposeIcon, MoonIcon, ShieldIcon, SunIcon, TrashIcon, UserIcon } from '@/components/icons'
 import { useAuth } from '@/context/AuthContext'
 import { api } from '@/lib/api'
 import { usePostFeed } from '@/lib/usePostFeed'
@@ -52,6 +52,16 @@ export default function ProfileScreen() {
         visible={menu}
         onClose={() => setMenu(false)}
         items={[
+          {
+            label: 'Edit profile',
+            icon: <UserIcon size={17} color={theme.text} />,
+            onPress: () => router.push('/settings'),
+          },
+          {
+            label: 'Settings',
+            icon: <MoonIcon size={17} color={theme.text} />,
+            onPress: () => router.push('/settings'),
+          },
           {
             label: mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
             icon:

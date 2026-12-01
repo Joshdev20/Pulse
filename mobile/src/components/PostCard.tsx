@@ -3,11 +3,11 @@
  * media, and the same four actions plus the reach readout.
  */
 import { useState } from 'react'
-import { Pressable, Share, Text, View } from 'react-native'
+import { Alert, Pressable, Share, Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { Avatar, DisplayName } from '@/components/Avatar'
 import { MediaGallery } from '@/components/MediaGallery'
-import { MenuSheet, RelativeTime } from '@/components/UI'
+import { Button, MenuSheet, RelativeTime, Sheet } from '@/components/UI'
 import {
   CommentIcon,
   EditIcon,
@@ -78,6 +78,10 @@ export function PostCard({
   const [menu, setMenu] = useState(false)
   const [busy, setBusy] = useState(false)
   const [translated, setTranslated] = useState<string | null>(null)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editBody, setEditBody] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
   const [translating, setTranslating] = useState(false)
 
   const content = post.repost_of ?? post
@@ -270,7 +274,7 @@ export function PostCard({
                   label: 'Report post',
                   icon: <WarningIcon size={16} color={theme.rose} />,
                   danger: true,
-                  onPress: () => api.reportPost(content.id, 'other').catch(() => undefined),
+                  onPress: () => setReportOpen(true),
                 },
               ]
             : []),
@@ -279,7 +283,14 @@ export function PostCard({
                 {
                   label: 'Edit post',
                   icon: <EditIcon size={16} color={theme.text} />,
-                  onPress: () => onEdit?.(content),
+                  onPress: () => {
+                    if (onEdit) {
+                      onEdit(content)
+                      return
+                    }
+                    setEditBody(content.body)
+                    setEditOpen(true)
+                  },
                 },
               ]
             : []),
@@ -295,6 +306,83 @@ export function PostCard({
             : []),
         ]}
       />
+
+      <Sheet visible={editOpen} onClose={() => setEditOpen(false)} title="Edit post">
+        <TextInput
+          value={editBody}
+          onChangeText={setEditBody}
+          multiline
+          maxLength={500}
+          placeholder="What's happening?"
+          placeholderTextColor={theme.faint}
+          style={{
+            minHeight: 120,
+            textAlignVertical: 'top',
+            fontSize: 16,
+            lineHeight: 23,
+            color: theme.text,
+            backgroundColor: theme.surfaceAlt,
+            borderWidth: 1,
+            borderColor: theme.border,
+            borderRadius: 12,
+            padding: 12,
+          }}
+        />
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+          <Button label="Cancel" variant="ghost" size="sm" onPress={() => setEditOpen(false)} />
+          <Button
+            label="Save"
+            size="sm"
+            loading={savingEdit}
+            disabled={!editBody.trim() || savingEdit}
+            onPress={() => {
+              const body = editBody.trim()
+              setSavingEdit(true)
+              api
+                .updatePost(content.id, body)
+                .then((updated) => {
+                  onChange?.(updated)
+                  setEditOpen(false)
+                })
+                .catch((caught) =>
+                  Alert.alert('Could not save', caught instanceof Error ? caught.message : 'Try again'),
+                )
+                .finally(() => setSavingEdit(false))
+            }}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet visible={reportOpen} onClose={() => setReportOpen(false)} title="Report post">
+        <Text style={{ fontSize: 13.5, color: theme.muted, marginBottom: 10 }}>
+          Reports go to the Pulse moderators. The author is not told.
+        </Text>
+        {[
+          ['spam', 'Spam'],
+          ['harassment', 'Harassment or hate'],
+          ['misleading', 'Misleading information'],
+          ['explicit', 'Explicit content'],
+          ['other', 'Something else'],
+        ].map(([reason, label]) => (
+          <Pressable
+            key={reason}
+            onPress={() => {
+              setReportOpen(false)
+              api
+                .reportPost(content.id, reason)
+                .then(() => Alert.alert('Report sent', 'Thanks for telling us.'))
+                .catch(() => Alert.alert('Could not send', 'Please try again in a moment.'))
+            }}
+            style={{
+              paddingVertical: 12,
+              borderBottomWidth: 1,
+              borderBottomColor: theme.border,
+            }}
+          >
+            <Text style={{ fontSize: 15, color: theme.text }}>{label}</Text>
+          </Pressable>
+        ))}
+      </Sheet>
     </Pressable>
   )
 }

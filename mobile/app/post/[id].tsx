@@ -102,7 +102,7 @@ export default function PostScreen() {
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={insets.top + 10}
+        keyboardVerticalOffset={0}
       >
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           {error ? <ErrorState message={error} onRetry={load} /> : null}

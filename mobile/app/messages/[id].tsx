@@ -1,4 +1,4 @@
-/** One conversation: bubbles, day stamps, send box and read receipts. */
+/** One conversation: bubbles, day stamps, stickers, attachments and receipts. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   FlatList,
@@ -11,14 +11,18 @@ import {
 } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Image } from 'expo-image'
+import * as ImagePicker from 'expo-image-picker'
+import * as Clipboard from 'expo-clipboard'
 import { Avatar, DisplayName } from '@/components/Avatar'
-import { mediaSource } from '@/lib/api'
-import { api } from '@/lib/api'
-import { clockTime } from '@/lib/format'
+import { CallEntry } from '@/components/CallEntry'
+import { MessageBubble } from '@/components/MessageBubble'
+import { MediaViewer } from '@/components/MediaViewer'
+import { StickerPicker } from '@/components/StickerPicker'
+import { MenuSheet } from '@/components/UI'
+import { api, uploadMedia } from '@/lib/api'
 import { useTheme } from '@/theme'
-import { ArrowLeftIcon, SendIcon } from '@/components/icons'
-import type { Message } from '@/lib/types'
+import { ArrowLeftIcon, ImageIcon, ReplyIcon, SendIcon, StickerIcon, TrashIcon } from '@/components/icons'
+import type { Media, Message, Sticker } from '@/lib/types'
 
 export default function ConversationScreen() {
   const theme = useTheme()
@@ -28,36 +32,84 @@ export default function ConversationScreen() {
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const [actionFor, setActionFor] = useState<Message | null>(null)
+  const [stickersOpen, setStickersOpen] = useState(false)
+  const [viewer, setViewer] = useState<{ items: Media[]; index: number } | null>(null)
   const listRef = useRef<FlatList<Message>>(null)
+  // Polling must never yank the list while someone is reading older messages.
+  const nearBottom = useRef(true)
+  const lastTypedAt = useRef(0)
 
   const load = useCallback(async () => {
     try {
       const next = await api.messages(conversationId, 100)
       // Chat reads oldest at the top regardless of the order the API uses.
-      setMessages([...next].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)))
+      const ordered = [...next].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+      setMessages((current) => {
+        if (current && current.length === ordered.length) {
+          const sameTail = current[current.length - 1]?.id === ordered[ordered.length - 1]?.id
+          const sameHead = current[0]?.id === ordered[0]?.id
+          if (sameTail && sameHead) return current
+        }
+        return ordered
+      })
       api.markConversationRead(conversationId).catch(() => undefined)
     } catch {
-      setMessages([])
+      setMessages((current) => current ?? [])
     }
   }, [conversationId])
 
   useEffect(() => {
     void load()
-    const timer = setInterval(() => void load(), 5000)
+    const timer = setInterval(() => void load(), 4000)
     return () => clearInterval(timer)
   }, [load])
 
-  async function send() {
-    const body = draft.trim()
-    if (!body || sending) return
+  useEffect(() => {
+    if (messages && messages.length > 0 && nearBottom.current) {
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }))
+    }
+  }, [messages])
+
+  async function send(options: { body?: string; sticker?: string; mediaIds?: number[] } = {}) {
+    const body = options.body ?? draft.trim()
+    const sticker = options.sticker ?? null
+    const mediaIds = options.mediaIds ?? []
+    if ((!body && !sticker && mediaIds.length === 0) || sending) return
     setSending(true)
-    setDraft('')
+    if (!options.sticker && !options.mediaIds) setDraft('')
     try {
-      const created = await api.sendMessageFull(conversationId, body)
+      const created = await api.sendMessageFull(conversationId, body, {
+        sticker,
+        mediaIds,
+        replyToId: replyTo?.id ?? null,
+      })
+      setReplyTo(null)
       setMessages((current) => (current ? [...current, created] : [created]))
+      nearBottom.current = true
       requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }))
     } catch {
-      setDraft(body)
+      if (!options.sticker && !options.mediaIds) setDraft(body)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function attachPhoto() {
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 })
+    if (result.canceled || !result.assets[0]) return
+    const asset = result.assets[0]
+    setSending(true)
+    try {
+      const media = await uploadMedia({
+        uri: asset.uri,
+        name: asset.fileName ?? 'photo.jpg',
+        type: asset.mimeType ?? 'image/jpeg',
+      })
+      await send({ mediaIds: [media.id] })
+    } catch {
+      // Leave the draft alone; the composer still holds what was typed.
     } finally {
       setSending(false)
     }
@@ -66,147 +118,260 @@ export default function ConversationScreen() {
   const partner = messages?.find((message) => !message.mine)?.sender
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.bg, paddingTop: insets.top }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 12,
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-          borderBottomWidth: 1,
-          borderBottomColor: theme.border,
-        }}
-      >
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
-          <ArrowLeftIcon size={22} color={theme.text} />
-        </Pressable>
-        {partner ? (
-          <>
-            <Avatar user={partner} size="sm" />
-            <View style={{ flex: 1 }}>
-              <DisplayName user={partner} size={15} />
-              <Text style={{ fontSize: 12, color: theme.faint }}>@{partner.username}</Text>
-            </View>
-          </>
-        ) : (
-          <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }}>Conversation</Text>
-        )}
-      </View>
-
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={insets.top + 8}
-      >
-        <FlatList
-          ref={listRef}
-          data={messages ?? []}
-          keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={{ padding: 16, paddingBottom: 20, gap: 8, flexGrow: 1 }}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-          ListEmptyComponent={
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 }}>
-              <Text style={{ color: theme.muted, fontSize: 14 }}>No messages yet. Say hello.</Text>
-            </View>
-          }
-          renderItem={({ item }) => (
-            <View style={{ alignItems: item.mine ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
-              <View
-                style={{
-                  backgroundColor: item.mine ? theme.accent : theme.surfaceAlt,
-                  borderWidth: item.mine ? 0 : 1,
-                  borderColor: theme.border,
-                  borderRadius: 18,
-                  borderBottomRightRadius: item.mine ? 6 : 18,
-                  borderBottomLeftRadius: item.mine ? 18 : 6,
-                  paddingHorizontal: 14,
-                  paddingVertical: 10,
-                }}
-              >
-                {item.sticker ? <Text style={{ fontSize: 44 }}>{item.sticker}</Text> : null}
-                {item.body ? (
-                  <Text style={{ fontSize: 15, lineHeight: 21, color: item.mine ? theme.accentInk : theme.text }}>
-                    {item.body}
-                  </Text>
-                ) : null}
-                {item.media.map((media) =>
-                  media.kind === 'image' ? (
-                    <Image
-                      key={media.id}
-                      source={mediaSource(media.url)}
-                      style={{ width: 180, height: 180, borderRadius: 12, marginTop: 4 }}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <Text
-                      key={media.id}
-                      style={{ fontSize: 13.5, color: item.mine ? theme.accentInk : theme.muted, marginTop: 4 }}
-                    >
-                      {media.kind === 'video' ? 'Video attachment' : 'Audio attachment'}
-                    </Text>
-                  ),
-                )}
-              </View>
-              <Text style={{ fontSize: 11, color: theme.faint, marginTop: 3 }}>
-                {clockTime(item.created_at)}
-                {item.edited_at ? ' · edited' : ''}
-                {item.mine && item.read_by_partner ? ' · read' : ''}
-              </Text>
-            </View>
-          )}
-        />
-
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <View style={{ paddingTop: insets.top, backgroundColor: theme.bg }}>
         <View
           style={{
             flexDirection: 'row',
-            alignItems: 'flex-end',
-            gap: 8,
+            alignItems: 'center',
+            gap: 12,
             paddingHorizontal: 12,
-            paddingTop: 8,
-            paddingBottom: Math.max(insets.bottom, 10),
-            borderTopWidth: 1,
-            borderTopColor: theme.border,
-            backgroundColor: theme.surface,
+            paddingVertical: 10,
+            borderBottomWidth: 1,
+            borderBottomColor: theme.border,
           }}
         >
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Message"
-            placeholderTextColor={theme.faint}
-            multiline
-            style={{
-              flex: 1,
-              maxHeight: 120,
-              backgroundColor: theme.surfaceAlt,
-              borderWidth: 1,
-              borderColor: theme.border,
-              borderRadius: 18,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              fontSize: 15,
-              color: theme.text,
-            }}
-          />
-          <Pressable
-            onPress={() => void send()}
-            disabled={!draft.trim() || sending}
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 20,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: theme.accent,
-              opacity: draft.trim() ? 1 : 0.4,
-            }}
-            accessibilityLabel="Send"
-          >
-            <SendIcon size={19} color={theme.accentInk} />
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+            <ArrowLeftIcon size={22} color={theme.text} />
+          </Pressable>
+          {partner ? (
+            <>
+              <Pressable onPress={() => router.push(`/user/${partner.username}`)}>
+                <Avatar user={partner} size="sm" />
+              </Pressable>
+              <Pressable style={{ flex: 1 }} onPress={() => router.push(`/user/${partner.username}`)}>
+                <DisplayName user={partner} size={15} />
+                <Text style={{ fontSize: 12, color: theme.faint }}>@{partner.username}</Text>
+              </Pressable>
+            </>
+          ) : (
+            <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }}>Conversation</Text>
+          )}
+        </View>
+      </View>
+
+      <FlatList
+        ref={listRef}
+        data={messages ?? []}
+        keyExtractor={(item) => String(item.id)}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 20, gap: 10, flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        onScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+          nearBottom.current =
+            contentSize.height - (contentOffset.y + layoutMeasurement.height) < 140
+        }}
+        scrollEventThrottle={64}
+        ListEmptyComponent={
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 }}>
+            <Text style={{ color: theme.muted, fontSize: 14 }}>No messages yet. Say hello.</Text>
+          </View>
+        }
+        renderItem={({ item }) =>
+          item.call ? (
+            <CallEntry message={item} />
+          ) : (
+            <MessageBubble
+              message={item}
+              onOpenMedia={(items, index) => setViewer({ items, index })}
+              onLongPress={() => setActionFor(item)}
+            />
+          )
+        }
+      />
+
+      {replyTo ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            backgroundColor: theme.surfaceAlt,
+            borderTopWidth: 1,
+            borderTopColor: theme.border,
+          }}
+        >
+          <ReplyIcon size={15} color={theme.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.accent }}>
+              Replying to @{replyTo.mine ? 'you' : replyTo.sender.username}
+            </Text>
+            <Text numberOfLines={1} style={{ fontSize: 12.5, color: theme.muted }}>
+              {replyTo.body || (replyTo.sticker ? 'Sticker' : 'Attachment')}
+            </Text>
+          </View>
+          <Pressable onPress={() => setReplyTo(null)} hitSlop={8} accessibilityLabel="Cancel reply">
+            <Text style={{ color: theme.muted, fontSize: 18, lineHeight: 20 }}>×</Text>
           </Pressable>
         </View>
-      </KeyboardAvoidingView>
-    </View>
+      ) : null}
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'flex-end',
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingTop: 8,
+          paddingBottom: Math.max(insets.bottom, 10),
+          borderTopWidth: replyTo ? 0 : 1,
+          borderTopColor: theme.border,
+          backgroundColor: theme.surface,
+        }}
+      >
+        <Pressable
+          onPress={() => void attachPhoto()}
+          hitSlop={6}
+          accessibilityLabel="Attach a photo"
+          style={{ width: 34, height: 40, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <ImageIcon size={21} color={theme.muted} />
+        </Pressable>
+        <Pressable
+          onPress={() => setStickersOpen(true)}
+          hitSlop={6}
+          accessibilityLabel="Open stickers"
+          style={{ width: 34, height: 40, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <StickerIcon size={21} color={theme.muted} />
+        </Pressable>
+        <TextInput
+          value={draft}
+          onChangeText={(value) => {
+            setDraft(value)
+            const now = Date.now()
+            if (now - lastTypedAt.current > 3000) {
+              lastTypedAt.current = now
+              api.signalTyping(conversationId).catch(() => undefined)
+            }
+          }}
+          placeholder="Message"
+          placeholderTextColor={theme.faint}
+          multiline
+          style={{
+            flex: 1,
+            minWidth: 0,
+            maxHeight: 120,
+            backgroundColor: theme.surfaceAlt,
+            borderWidth: 1,
+            borderColor: theme.border,
+            borderRadius: 18,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            fontSize: 15,
+            color: theme.text,
+          }}
+        />
+        <Pressable
+          onPress={() => void send()}
+          disabled={!draft.trim() || sending}
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: theme.accent,
+            opacity: draft.trim() ? 1 : 0.4,
+          }}
+          accessibilityLabel="Send"
+        >
+          <SendIcon size={19} color={theme.accentInk} />
+        </Pressable>
+      </View>
+
+      <StickerPicker
+        visible={stickersOpen}
+        onClose={() => setStickersOpen(false)}
+        onPick={(sticker: Sticker) => void send({ sticker: sticker.id })}
+      />
+
+      <MenuSheet
+        visible={actionFor !== null}
+        onClose={() => setActionFor(null)}
+        items={
+          actionFor
+            ? [
+                {
+                  label: 'Reply',
+                  icon: <ReplyIcon size={16} color={theme.text} />,
+                  onPress: () => {
+                    setReplyTo(actionFor)
+                    setActionFor(null)
+                  },
+                },
+                ...(actionFor.body
+                  ? [
+                      {
+                        label: 'Copy text',
+                        onPress: () => {
+                          void Clipboard.setStringAsync(actionFor.body)
+                          setActionFor(null)
+                        },
+                      },
+                    ]
+                  : []),
+                {
+                  label: actionFor.liked_by_me ? 'Remove like' : 'Like',
+                  onPress: () => {
+                    const target = actionFor
+                    setActionFor(null)
+                    const call = target.liked_by_me
+                      ? api.unlikeMessage(conversationId, target.id)
+                      : api.likeMessage(conversationId, target.id)
+                    void call
+                      .then((result) =>
+                        setMessages((current) =>
+                          current
+                            ? current.map((message) =>
+                                message.id === target.id ? { ...message, ...result } : message,
+                              )
+                            : current,
+                        ),
+                      )
+                      .catch(() => undefined)
+                  },
+                },
+                ...(actionFor.mine
+                  ? [
+                      {
+                        label: 'Delete message',
+                        danger: true,
+                        icon: <TrashIcon size={16} color={theme.danger} />,
+                        onPress: () => {
+                          const target = actionFor
+                          setActionFor(null)
+                          void api
+                            .deleteMessage(conversationId, target.id)
+                            .then(() =>
+                              setMessages((current) =>
+                                current
+                                  ? current.filter((message) => message.id !== target.id)
+                                  : current,
+                              ),
+                            )
+                            .catch(() => undefined)
+                        },
+                      },
+                    ]
+                  : []),
+              ]
+            : []
+        }
+      />
+
+      <MediaViewer
+        items={viewer?.items ?? []}
+        index={viewer ? viewer.index : null}
+        onClose={() => setViewer(null)}
+      />
+    </KeyboardAvoidingView>
   )
 }

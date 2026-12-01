@@ -88,6 +88,14 @@ export interface Notification {
   actor: User | null
 }
 
+/** A call recorded in the thread; `state` is already resolved for the reader. */
+export interface CallLog {
+  mode: 'audio' | 'video'
+  state: 'ringing' | 'active' | 'answered' | 'missed' | 'declined' | 'cancelled'
+  by_me: boolean
+  seconds: number | null
+}
+
 export interface Message {
   id: number
   conversation_id: number
@@ -97,6 +105,7 @@ export interface Message {
   media: Media[]
   mine: boolean
   sticker: string | null
+  call?: CallLog | null
   reply_to: { id: number; body: string; sender_username: string } | null
   like_count: number
   liked_by_me: boolean

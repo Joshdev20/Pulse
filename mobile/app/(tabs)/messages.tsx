@@ -7,6 +7,8 @@ import { ComposeFab } from '@/components/ComposeFab'
 import { EmptyState, ErrorState, FeedSkeleton, RelativeTime, Screen } from '@/components/UI'
 import { MailIcon } from '@/components/icons'
 import { api } from '@/lib/api'
+import { callPreview } from '@/lib/calls'
+import { stickerPreview } from '@/lib/stickers'
 import { useTheme } from '@/theme'
 import type { Conversation } from '@/lib/types'
 
@@ -72,9 +74,11 @@ export default function MessagesScreen() {
           renderItem={({ item }) => {
             const last = item.last_message
             const snippet = last
-              ? last.sticker
-                ? 'Sticker'
-                : last.body || (last.media.length ? 'Attachment' : '')
+              ? last.call
+                ? callPreview(last.call)
+                : last.sticker
+                  ? stickerPreview(last.sticker)
+                  : last.body || (last.media.length ? 'Attachment' : '')
               : 'Say hello'
             return (
               <Pressable

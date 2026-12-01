@@ -38,7 +38,7 @@ export default function ComposeScreen() {
 
   async function pick() {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+      mediaTypes: ['images', 'videos'],
       allowsMultipleSelection: true,
       selectionLimit: MAX_IMAGES - assets.length,
       quality: 0.9,

@@ -52,6 +52,8 @@ function RootNavigator() {
         <Stack.Screen name="user/[username]" />
         <Stack.Screen name="messages/[id]" />
         <Stack.Screen name="search" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="admin" />
       </Stack.Protected>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="(auth)" />

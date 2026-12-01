@@ -227,6 +227,14 @@ export function setTheme(mode: ThemeMode) {
   emit()
 }
 
+/** `null` follows the phone's appearance, which is what a fresh install does. */
+export function setThemePreference(mode: ThemeMode | null) {
+  preference = mode
+  if (mode) AsyncStorage.setItem(STORAGE_KEY, mode).catch(() => {})
+  else AsyncStorage.removeItem(STORAGE_KEY).catch(() => {})
+  emit()
+}
+
 export function useThemeMode(): ThemeMode {
   const scheme = useColorScheme()
   const saved = useSyncExternalStore(

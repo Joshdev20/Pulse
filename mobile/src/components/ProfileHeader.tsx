@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { Avatar, DisplayName } from '@/components/Avatar'
 import { FollowButton } from '@/components/FollowButton'
 import { Button } from '@/components/UI'
-import { CalendarIcon, LinkIcon, LocationIcon, MailIcon, MoreIcon } from '@/components/icons'
+import { CalendarIcon, LinkIcon, LocationIcon, MailIcon, MenuIcon } from '@/components/icons'
 import { formatCount, formatFullDate } from '@/lib/format'
 import { mediaSource } from '@/lib/api'
 import { useTheme } from '@/theme'
@@ -66,7 +66,7 @@ export function ProfileHeader({
                     borderColor: theme.border,
                   }}
                 >
-                  <MoreIcon size={18} color={theme.text} />
+                  <MenuIcon size={18} color={theme.text} />
                 </Pressable>
               ) : null
             ) : (

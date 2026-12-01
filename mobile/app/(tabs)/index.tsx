@@ -28,7 +28,7 @@ type Scope = 'following' | 'all'
 export default function HomeScreen() {
   const theme = useTheme()
   const { user } = useAuth()
-  const [scope, setScope] = useState<Scope>('following')
+  const [scope, setScope] = useState<Scope>('all')
   const feed = usePostFeed(scope, (page) => api.feed(scope, page))
 
   useEffect(() => onPostCreated(() => void feed.refresh()), [feed.refresh])
@@ -47,8 +47,8 @@ export default function HomeScreen() {
             value={scope}
             onChange={setScope}
             options={[
-              { value: 'following', label: 'Following' },
               { value: 'all', label: 'Everyone' },
+              { value: 'following', label: 'Following' },
             ]}
           />
         </View>
