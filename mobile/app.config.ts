@@ -20,6 +20,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   backgroundColor: '#08090d',
   primaryColor: '#b8f24a',
+  // `sdkVersion` keeps the runtime version in step with Expo Go, so a published
+  // update can be opened with exp://u.expo.dev/<projectId> without a build.
+  runtimeVersion: { policy: 'sdkVersion' },
+  updates: {
+    url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
+  },
   ...(EAS_OWNER ? { owner: EAS_OWNER } : {}),
   ios: {
     supportsTablet: false,

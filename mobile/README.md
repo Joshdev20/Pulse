@@ -181,6 +181,31 @@ Build profiles in `eas.json`:
 
 All three build on the default worker, which the free plan covers.
 
+### Running on a phone with no Apple account (EAS Update)
+
+An EAS Update publishes the JavaScript bundle to Expo's CDN, and Expo Go can open a
+published update directly. That puts the real app on an iPhone with no signing, no
+build and no Apple account:
+
+```
+exp://u.expo.dev/7123adbb-d332-4fc6-be85-c17d97c6ca30?channel-name=main&runtime-version=exposdk:58.0.0
+```
+
+Open Expo Go, choose **Enter URL manually**, paste that, and the app loads. The link is
+shareable — anyone with Expo Go can open it — and it does not expire. It always serves
+the newest update published to the `main` branch.
+
+Publish a new version of it after changing code:
+
+```bash
+npx eas-cli@latest update --branch main --platform ios --environment preview --message "what changed"
+```
+
+Two limits worth knowing. The link tracks the project's SDK: `runtimeVersion.policy` is
+`sdkVersion`, so when Expo Go moves to a newer SDK the project must be upgraded and
+republished. And an update is JavaScript only — it cannot add or change native modules,
+which is what a build is for.
+
 ### The one paid prerequisite
 
 An iPhone will not run an app that Apple has not signed, so an internal build needs a
