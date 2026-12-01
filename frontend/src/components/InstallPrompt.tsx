@@ -7,6 +7,7 @@ import {
   dismissedRecently,
   installPlatform,
   isIOSSafari,
+  isInAppBrowser,
   isStandalone,
   promptAvailable,
   subscribePrompt,
@@ -27,6 +28,7 @@ import {
  */
 export function InstallPrompt() {
   const platform = installPlatform()
+  const inApp = isInAppBrowser()
   const [visible, setVisible] = useState(false)
   // Read through useSyncExternalStore because the event is captured at module
   // scope: the prompt may already have arrived before this mounted.
@@ -39,7 +41,10 @@ export function InstallPrompt() {
     // Nothing to offer a desktop browser, and an iOS browser other than Safari
     // has no Add to Home Screen at all.
     if (platform === 'other') return
-    if (platform === 'ios' && !isIOSSafari()) return
+    // Safari is the only iOS browser that can add to the home screen, and an
+    // in-app browser cannot install anything — but that reader is still worth
+    // telling where to go, so they see the card with the Safari route on it.
+    if (platform === 'ios' && !isIOSSafari() && !inApp) return
 
     let timer = window.setTimeout(() => {
       // The user may have installed Pulse or wandered off during the delay.
@@ -61,7 +66,7 @@ export function InstallPrompt() {
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [platform, installed])
+  }, [platform, inApp, installed])
 
   if (!visible || installed) return null
 
@@ -91,7 +96,13 @@ export function InstallPrompt() {
       <PulseMark size={38} className="install-prompt-mark" />
       <div className="install-prompt-text">
         <strong>Install Pulse</strong>
-        {platform === 'ios' ? (
+        {platform === 'ios' && inApp ? (
+          <p>
+            Open this page in <strong>Safari</strong>, then tap{' '}
+            <ShareIcon size={15} className="install-prompt-icon" /> Share and{' '}
+            <strong>Add to Home Screen</strong>. Browsers inside other apps cannot install Pulse.
+          </p>
+        ) : platform === 'ios' ? (
           <p>
             Tap <ShareIcon size={15} className="install-prompt-icon" /> Share, then{' '}
             <strong>Add to Home Screen</strong> to open Pulse full screen, straight from your home
@@ -102,14 +113,22 @@ export function InstallPrompt() {
         )}
       </div>
       <div className="install-prompt-actions">
-        {platform === 'android' && canPrompt && (
+        {platform === 'android' && canPrompt && !inApp && (
           <button type="button" className="btn btn-primary btn-sm" onClick={install} disabled={busy}>
             {busy ? 'Installing…' : 'Install'}
           </button>
         )}
-        {platform === 'android' && !canPrompt && (
+        {platform === 'android' && (!canPrompt || inApp) && (
           <p className="install-prompt-hint">
-            Open your browser menu and choose <strong>Install app</strong>.
+            {inApp ? (
+              <>
+                Open this page in <strong>Chrome</strong> to install it.
+              </>
+            ) : (
+              <>
+                Open your browser menu and choose <strong>Install app</strong>.
+              </>
+            )}
           </p>
         )}
         <button type="button" className="btn btn-ghost btn-sm" onClick={close}>
