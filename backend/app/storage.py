@@ -48,8 +48,10 @@ _SIGNATURES: list[tuple[str, bytes, int]] = [
 
 # How many leading bytes `sniff` may inspect. Most types are decided by the first
 # dozen bytes, but telling an audio WebM from a video one means reading into the
-# `Tracks` element, so callers hand over this much of the file's start.
-SNIFF_BYTES = 4096
+# `Tracks` element, and telling an audio MP4 from a video one means reading the
+# whole `moov` box, which a faststart file puts first and which grows with the
+# clip's length. 64KB covers a `moov` for several minutes of video.
+SNIFF_BYTES = 64 * 1024
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_VIDEO_BYTES = 32 * 1024 * 1024
@@ -79,42 +81,123 @@ class Sniffed:
 # every uploaded video.
 _AUDIO_BRANDS = {b"M4A ", b"M4B ", b"M4P "}
 
+# Boxes worth descending into when hunting for a track handler. Everything else
+# at this level (`ftyp`, `mdat`, `free`) holds no track list.
+_MP4_CONTAINERS = {b"moov", b"trak", b"mdia"}
 
-def _is_audio_mp4(head: bytes) -> bool:
+# Codec ids in a Matroska/WebM track list. A screen recording or camera clip is
+# picture plus sound, so an audio codec on its own says nothing about the file:
+# a VP9 video with an Opus track contains `A_OPUS` exactly like a voice note does.
+_WEBM_AUDIO_CODECS = (b"A_OPUS", b"A_VORBIS", b"A_AAC", b"A_FLAC")
+_WEBM_VIDEO_CODECS = (
+    b"V_VP8",
+    b"V_VP9",
+    b"V_AV1",
+    b"V_THEORA",
+    b"V_MPEG4/ISO/AVC",
+    b"V_MPEGH/ISO/HEVC",
+)
+
+
+def _mp4_track_handlers(buf: bytes) -> tuple[set[bytes], bool]:
+    """Track handler types declared by an ISO-BMFF header.
+
+    Each track names its handler in a `hdlr` box — `vide` for picture, `soun`
+    for audio — so the handler list is the only reliable answer to "does this
+    file have a picture". Searching the header for those four bytes instead
+    reads `soun` out of metadata or compressed sample data, and stops at the
+    first match rather than at the end of the track list.
+
+    Returns the handler types found, plus whether the `moov` box was cut short
+    by the end of `buf`. An incomplete list is not evidence of an audio-only
+    file: the video track may simply be past the window.
+    """
+    handlers: set[bytes] = set()
+    incomplete = False
+
+    def walk(start: int, end: int, depth: int) -> None:
+        nonlocal incomplete
+        pos = start
+        while pos < end:
+            if pos + 8 > end:
+                incomplete = True
+                return
+            size = int.from_bytes(buf[pos : pos + 4], "big")
+            kind = bytes(buf[pos + 4 : pos + 8])
+            header = 8
+            if size == 1:
+                if pos + 16 > end:
+                    incomplete = True
+                    return
+                size = int.from_bytes(buf[pos + 8 : pos + 16], "big")
+                header = 16
+            elif size == 0:
+                # "Runs to the end of the file". Inside a container that means
+                # the rest of the container is here; at the top level it means
+                # the file ends with this box.
+                size = end - pos
+                if depth:
+                    incomplete = True
+            if size < header:
+                incomplete = True
+                return
+            body, stop = pos + header, pos + size
+            if stop > end:
+                # The box continues past the window. Children already inside it
+                # are still readable, but the list they form is not complete.
+                # A top-level payload box is the exception: `mdat` running past
+                # the window says nothing about the track list that preceded it.
+                if kind in _MP4_CONTAINERS and depth < 3:
+                    incomplete = True
+                    walk(body, end, depth + 1)
+                elif depth:
+                    incomplete = True
+                return
+            if kind == b"hdlr" and stop - body >= 12:
+                # version/flags, a pre-defined field, then the handler type.
+                handlers.add(bytes(buf[body + 8 : body + 12]))
+            elif kind in _MP4_CONTAINERS and depth < 3:
+                walk(body, stop, depth + 1)
+            pos = stop
+
+    walk(0, len(buf), 0)
+    return handlers, incomplete
+
+
+def _is_audio_mp4(head: bytes) -> bool | None:
     """Whether an ISO-BMFF header describes an audio-only file.
 
     The major brand is not enough on its own. A browser that records with
     `MediaRecorder` writes fragmented MP4 under a generic brand — Safari's voice
     notes are `isom`, exactly like an ordinary video — so a brand-only test
-    files every voice note recorded on iOS as a video. That is not cosmetic: the
-    clip is stored as `video/mp4`, and a reader that expects a video never gets
-    a player.
+    files every voice note recorded on iOS as a video.
 
-    What does separate them is the track list. An MP4 names each track's handler
-    in a `hdlr` box, `soun` for audio and `vide` for picture. Audio-only means
-    `soun` is present and `vide` is not, which is checked positively in both
-    directions so an unfamiliar file is left as a video rather than being
-    downgraded to a voice note. `moov` sits at the front of a file written for
-    streaming (the `+faststart` layout every recorder produces), so the track
-    list is inside the inspected window.
+    `None` means the header does not say, either because no track list is in the
+    window (a non-faststart file keeps `moov` at the end) or because the one that
+    is there was cut off. Callers fall back to the brand rather than guess.
     """
-    window = head[:SNIFF_BYTES]
-    return b"soun" in window and b"vide" not in window
+    handlers, incomplete = _mp4_track_handlers(head[:SNIFF_BYTES])
+    if b"vide" in handlers:
+        return False
+    if b"soun" in handlers and not incomplete:
+        return True
+    return None
 
 
 def _is_audio_webm(head: bytes) -> bool:
     """Whether a WebM/Matroska header describes an audio-only stream.
 
     Chrome records voice notes as ``audio/webm`` and screen video as
-    ``video/webm``, and both begin with the same EBML magic. The header carries
-    a ``Tracks`` element naming each track's codec, so this looks for an audio
-    codec id. Detection is deliberately positive: a file is audio only when an
-    audio codec is actually present, so a video whose track list falls outside
-    the inspected window is still treated as video rather than being downgraded
-    to a voice note.
+    ``video/webm``, and both begin with the same EBML magic. The `Tracks`
+    element names each track's codec, and a video track is what decides it: a
+    picture codec means video no matter how many audio tracks sit beside it.
+    Only when no picture codec is present does an audio codec make the file a
+    voice note.
     """
     window = head[:SNIFF_BYTES]
-    return any(codec in window for codec in (b"A_OPUS", b"A_VORBIS", b"A_AAC"))
+    if any(codec in window for codec in _WEBM_VIDEO_CODECS):
+        return False
+    return any(codec in window for codec in _WEBM_AUDIO_CODECS)
 
 
 def _sniffed(content_type: str) -> Sniffed:
@@ -147,9 +230,11 @@ def sniff(head: bytes) -> Sniffed:
     # this is an audio-only recording or a video, and the track list settles it
     # when the brand is one of the generic ones a recorder writes.
     if head[4:8] == b"ftyp":
-        if head[8:12] in _AUDIO_BRANDS or _is_audio_mp4(head):
+        if head[8:12] in _AUDIO_BRANDS:
             return _sniffed("audio/mp4")
-        return _sniffed("video/mp4")
+        # `None` means no track list in the window: an unfamiliar file is left
+        # as a video rather than downgraded to a voice note on no evidence.
+        return _sniffed("audio/mp4" if _is_audio_mp4(head) else "video/mp4")
 
     # EBML: WebM and Matroska share the magic, so the track list decides.
     if head[:4] == b"\x1a\x45\xdf\xa3":

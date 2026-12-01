@@ -5155,7 +5155,10 @@ h4 {
   flex: 1;
 }
 
-.install-prompt-text strong {
+/* The card's own title. Scoped to the direct child so the emphasis inside the
+   sentence stays inline: a block there broke "Add to Home Screen" onto its own
+   line, leaving a paragraph that read as fragments. */
+.install-prompt-text > strong {
   display: block;
   font-size: 15px;
   font-weight: 650;
@@ -5171,11 +5174,15 @@ h4 {
 
 /* The step the user must tap, highlighted inside the sentence. */
 .install-prompt-text p strong {
+  display: inline;
   color: var(--text);
   font-weight: 650;
 }
 
 .install-prompt-icon {
+  /* The icon sits inside a sentence, so it must not take the block display the
+     global `svg` rule gives every other icon. */
+  display: inline-block;
   vertical-align: -2px;
   color: var(--sky);
 }
