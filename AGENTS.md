@@ -141,6 +141,14 @@ the public URL returns 502 until the dev server is bound to 12000.
   from a character count, because the same text is six lines wide and twelve on a phone.
   The detail page (`/p/:id`) renders `TranslatedText` directly and keeps the whole body:
   a reader who opened a post asked for all of it.
+- Media is downloaded, not linked: `lib/mediaCache.ts` fetches the bytes with the bearer
+  token and hands back an object URL, so `loading="lazy"` on the `<img>` decides nothing —
+  the download has already happened by then. Two rules keep a feed of photographs from
+  crawling on a phone: a tile asks for its path only once it is within a viewport of the
+  screen (`MediaGallery`'s `fetchSoon`), and `mediaCache` keeps at most four downloads in
+  flight, served in the order they were asked for. Without the cap a dozen 400 KB images
+  started at once, shared one mobile pipe, and all arrived late together; the top of the
+  feed now finishes while the rest wait.
 - Style with existing classes in `styles.css` and the CSS custom properties at the top of
   that file. Do not introduce a styling library or inline hex colours.
 - Every token in the theme blocks must resolve to a literal, never to itself. A typo like

@@ -62,20 +62,33 @@ function MediaCell({
   // download the entire video — `/api/media/{id}` ignores range requests — before
   // it could decode a single frame to show.
   const storedPoster = item.kind === 'video' ? item.poster_url : null
-  const { asset, failed } = useMediaStatus(storedPoster ?? item.url)
+
+  // The tile's bytes are asked for when the tile is about a screen away, not
+  // when the feed mounts it. `loading="lazy"` on the <img> below cannot do this
+  // job: these bytes arrive through an authenticated fetch and are handed to
+  // the element as an object URL, so by the time the attribute is consulted the
+  // download has already happened. A feed of tall cards mounts a dozen tiles at
+  // once; a feed of folded ones mounts them all the same way, and without this
+  // gate every tile below the screen downloads a photograph nobody has looked
+  // at yet, at the expense of the one that is on screen.
+  const cellRef = useRef<HTMLDivElement | null>(null)
+  const [fetchSoon, setFetchSoon] = useState(false)
+  const { asset, failed } = useMediaStatus(storedPoster ?? (fetchSoon ? item.url : null))
   const { ref: mediaRef, ready, markReady } = useMediaReady(asset?.url)
   // Only needed for a video with no stored poster, where a frame still has to
   // be decoded from the video itself.
   const legacyPoster = useVideoPoster(storedPoster ? null : item.kind === 'video' ? asset?.url : null)
   const [measuredDuration, setMeasuredDuration] = useState<number | null>(null)
-  const showSkeleton = !ready && !failed
+  // `ready` is not the same as "the bytes are here": an <img> with no src yet
+  // counts as complete, which is exactly the state a deferred tile is in. The
+  // shimmer belongs on any tile whose download has not landed.
+  const showSkeleton = !failed && !(asset && ready)
 
   // A clip plays by itself once most of its tile is on screen, unless the
   // reader turned that off. It is always muted: sound on an unattended
   // autoplay is the one thing every browser blocks and every reader hates.
   const autoplay = useAutoplay()
   const sound = useInlineSound(item.id)
-  const cellRef = useRef<HTMLDivElement | null>(null)
   const [inView, setInView] = useState(false)
   const [nearby, setNearby] = useState(false)
   const playing = item.kind === 'video' && autoplay && inView && !paused
@@ -93,6 +106,28 @@ function MediaCell({
   useEffect(() => {
     if (!playing && sound) setInlineSoundOwner(null)
   }, [playing, sound])
+
+  useEffect(() => {
+    const node = cellRef.current
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setFetchSoon(true)
+      return
+    }
+    // One viewport of warning, the same distance the clip prefetch uses: enough
+    // that a tile is usually ready by the time it is scrolled to, without
+    // paying for the whole feed up front. It fires once — going back up the feed
+    // must not start a download that has already been made or queued.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        setFetchSoon(true)
+        observer.disconnect()
+      },
+      { rootMargin: '100% 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     if (item.kind !== 'video' || !autoplay) {
@@ -136,7 +171,10 @@ function MediaCell({
 
   // A pointer resting on a tile is a strong hint the click is coming, so start
   // the download now and the lightbox opens onto bytes already in memory.
-  const warm = () => primeMedia(item.url)
+  const warm = () => {
+    setFetchSoon(true)
+    primeMedia(item.url)
+  }
 
   return (
     <div
