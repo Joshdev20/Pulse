@@ -1113,3 +1113,15 @@ the official account returns `400` while it is on.
   incognito mode"), and `subscribe()` fails with `AbortError: permission denied`
   even when `Notification.permission` is `granted`. Use `launchPersistentContext`
   (a real profile) to subscribe.
+
+## Mobile app (`mobile/`)
+
+- Expo Router + TypeScript; the web client in `frontend/` is untouched and the phone
+  app reads the same backend at `pulse-api-y16m.onrender.com`.
+- `npx tsc --noEmit`, `npx expo export --platform ios` and `npx expo export --platform web`
+  are the checks that run without a Mac. `expo-doctor` passes 20/20.
+- Preview the UI without a phone: `EXPO_PUBLIC_API_URL=http://localhost:<port> npx expo export --platform web`
+  then serve `dist/` behind a proxy that forwards `/api` to the backend, and inject a
+  token with `localStorage.setItem('pulse_token', ...)`.
+- iOS device builds need Apple credentials; `npx eas build -p ios --profile simulator`
+  proves the EAS config without them.
