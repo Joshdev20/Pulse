@@ -13,12 +13,13 @@ The spec is a small subset of the card:
       "headline": ["Videos post", "as {videos}", "again."],
       "lead": "A recording was being read as its soundtrack.",
       "cards": [
-        {"title": "Clips arrive as clips", "note": "A video keeps its picture."},
-        {"title": "The install card", "note": "Share then Add to Home Screen."}
+        {"title": "Clips arrive as clips", "note": "A video keeps its picture.", "icon": "video"},
+        {"title": "The install card", "note": "Share then Add to Home Screen.", "icon": "phone"}
       ]
     }
 
-`{...}` inside a headline marks the words set in the green pill. Rendering uses
+`{...}` inside a headline marks the words set in the green pill. A card's `icon` is
+one of `video`, `phone` or `fold`; cards without one alternate between the first two. Rendering uses
 headless Chromium because that is the one layout engine present wherever these
 posts are made; without it the script fails loudly rather than writing a blank
 file. Inter is used when `--fonts` points at woff2 files, otherwise the local
@@ -51,6 +52,17 @@ PHONE_ICON = """<svg width="46" height="46" viewBox="0 0 24 24" fill="none">
             <rect x="6.5" y="2" width="11" height="20" rx="3.2" stroke="#14703a" stroke-width="2"/>
             <path d="M12 17.2v-5.6M9.6 13.4L12 11l2.4 2.4" stroke="#14703a" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round"/></svg>"""
+
+FOLD_ICON = """<svg width="46" height="46" viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="3.5" width="18" height="17" rx="3.4" stroke="#14703a" stroke-width="2"/>
+            <path d="M7 8.2h10M7 11.7h10M7 15.2h5.5" stroke="#14703a" stroke-width="1.8"
+                  stroke-linecap="round"/>
+            <path d="M15.4 14.6l1.9 1.9 1.9-1.9" stroke="#14703a" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round"/></svg>"""
+
+# The icons a card can ask for. "video" is the default so a spec written before
+# this list existed still draws something sensible.
+ICONS = {"video": VIDEO_ICON, "phone": PHONE_ICON, "fold": FOLD_ICON}
 
 
 def _fonts(font_dir: str | None) -> str:
@@ -92,9 +104,9 @@ def _card(title: str, note: str, icon: str) -> str:
 
 def build(spec: dict, font_dir: str | None) -> str:
     cards = spec.get("cards") or []
-    icons = [VIDEO_ICON, PHONE_ICON]
+    fallback = list(ICONS.values())
     cards_html = "".join(
-        _card(c.get("title", ""), c.get("note", ""), icons[i % len(icons)])
+        _card(c.get("title", ""), c.get("note", ""), ICONS.get(c.get("icon", ""), fallback[i % 2]))
         for i, c in enumerate(cards)
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
