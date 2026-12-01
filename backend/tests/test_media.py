@@ -296,25 +296,39 @@ def wav_bytes(seconds: float = 0.2, rate: int = 8000) -> bytes:
     return buffer.getvalue()
 
 
-def webm_header(track_codec: bytes) -> bytes:
-    """A WebM header whose `Tracks` element names one track's codec.
+def webm_header(*track_codecs: bytes) -> bytes:
+    """A WebM header whose `Tracks` element names each track's codec.
 
     Chrome writes `A_OPUS` for a voice note and `V_VP8` for a screen recording,
-    and both files begin with the same EBML magic, so the codec id is the only
-    thing in the header that separates them.
+    and both files begin with the same EBML magic, so the codec list is the only
+    thing in the header that separates them. A screen recording declares both:
+    the picture codec and the audio one it muxes alongside.
     """
     return (
         b"\x1a\x45\xdf\xa3"
         + b"\x00" * 12
         + b"\x16\x54\xae\x6b"
         + b"\x00" * 8
-        + track_codec
+        + b"".join(track_codecs)
         + b"\x00" * 32
     )
 
 
-def iso_bmff(brand: bytes, tracks: bytes = b"") -> bytes:
-    return b"\x00\x00\x00\x18" + b"ftyp" + brand + b"\x00" * 32 + tracks
+def box(kind: bytes, payload: bytes = b"") -> bytes:
+    """One ISO-BMFF box: a big-endian size, a four-character type, then payload."""
+    return (len(payload) + 8).to_bytes(4, "big") + kind + payload
+
+
+def hdlr(handler: bytes) -> bytes:
+    """A `hdlr` box naming a track's handler, laid out the way a real MP4 writes it."""
+    # version/flags, pre_defined, then the four-character handler type.
+    return box(b"hdlr", b"\x00\x00\x00\x00" + b"\x00" * 4 + handler + b"\x00" * 12)
+
+
+def iso_bmff(brand: bytes, *handlers: bytes, extra: bytes = b"") -> bytes:
+    """An ISO-BMFF header: `ftyp`, a `moov` with one track per handler, then `extra`."""
+    tracks = b"".join(box(b"trak", box(b"mdia", hdlr(handler))) for handler in handlers)
+    return box(b"ftyp", brand + b"\x00" * 28) + box(b"moov", tracks) + extra
 
 
 def test_sniff_splits_mp4_audio_from_mp4_video():
@@ -332,10 +346,45 @@ def test_sniff_splits_mp4_audio_from_mp4_video():
     assert storage.sniff(iso_bmff(b"isom", b"soun")).content_type == "audio/mp4"
     assert storage.sniff(iso_bmff(b"mp42", b"soun")).content_type == "audio/mp4"
     # Both handlers means a picture is present, so it is a video.
-    assert storage.sniff(iso_bmff(b"isom", b"sounvide")).content_type == "video/mp4"
+    assert storage.sniff(iso_bmff(b"isom", b"vide", b"soun")).content_type == "video/mp4"
+    assert storage.sniff(iso_bmff(b"mp42", b"soun", b"vide")).content_type == "video/mp4"
     # No handler at all is an unknown file, which stays a video.
     assert storage.sniff(iso_bmff(b"mp42")).content_type == "video/mp4"
     assert storage.sniff(iso_bmff(b"isom")).content_type == "video/mp4"
+
+
+def test_sniff_reads_handlers_as_boxes_not_as_stray_bytes():
+    """`soun` outside a handler box is not a track.
+
+    A video whose metadata or sample data happens to contain those four bytes
+    was being filed as a voice note, because the old check searched the header
+    for the string rather than the track list for the handler.
+    """
+    noise = box(b"free", b"soun" * 8)
+    assert storage.sniff(iso_bmff(b"isom", b"vide", extra=noise)).content_type == "video/mp4"
+    # And the reverse: a handler that is really there is found beside the noise.
+    assert storage.sniff(iso_bmff(b"isom", b"soun", extra=noise)).content_type == "audio/mp4"
+
+
+def test_sniff_leaves_a_truncated_track_list_as_video():
+    """A `moov` cut off by the sniff window is not evidence of an audio file.
+
+    The video track may sit past the end of the window, so a header that only
+    shows an audio track so far must not turn a video into a voice note.
+    """
+    whole = iso_bmff(b"isom", b"soun", b"vide")
+    cut = whole[: whole.index(b"vide") - 12]
+    assert storage.sniff(cut).content_type == "video/mp4"
+
+
+def test_sniff_ignores_a_long_payload_box_after_the_track_list():
+    """A faststart audio file followed by a big `mdat` is still audio.
+
+    The `mdat` runs past the window by definition, and that must not make the
+    complete track list before it look incomplete.
+    """
+    payload = b"\x00" * (storage.SNIFF_BYTES * 2)
+    assert storage.sniff(iso_bmff(b"isom", b"soun", extra=payload)).content_type == "audio/mp4"
 
 
 def test_sniff_identifies_audio_types():
@@ -355,15 +404,16 @@ def test_sniff_splits_webm_audio_from_webm_video():
     assert (video.kind, video.content_type) == ("video", "video/webm")
 
 
-def test_sniff_splits_mp4_audio_from_mp4_video():
-    """Only audio-specific brands are audio; generic ones stay video.
+def test_sniff_keeps_a_webm_video_with_an_audio_track():
+    """A screen recording carries both codecs and is still a video.
 
-    `mp42` and `isom` are ordinary MP4 video brands, so treating them as audio
-    would misclassify every uploaded video as a voice note.
+    Chrome muxes Opus audio into the VP8/VP9 video it records, so the presence
+    of `A_OPUS` alone filed every recorded video as a voice note.
     """
-    assert storage.sniff(iso_bmff(b"M4A ")).content_type == "audio/mp4"
-    assert storage.sniff(iso_bmff(b"mp42")).content_type == "video/mp4"
-    assert storage.sniff(iso_bmff(b"isom")).content_type == "video/mp4"
+    for codec in (b"V_VP8", b"V_VP9", b"V_AV1"):
+        mixed = webm_header(codec, b"A_OPUS")
+        assert storage.sniff(mixed).content_type == "video/webm"
+    assert storage.sniff(webm_header(b"V_VP9", b"A_VORBIS")).content_type == "video/webm"
 
 
 def test_audio_upload_is_accepted(client, make_user):

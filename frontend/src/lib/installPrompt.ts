@@ -88,6 +88,22 @@ export function isIOSSafari(): boolean {
   return !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent)
 }
 
+/**
+ * Browsers embedded in another app — the view inside Instagram, Facebook,
+ * TikTok, a mail client — which cannot install anything at all.
+ *
+ * They matter because they look like Safari on iOS: same WebKit, same "Mobile"
+ * token, no `CriOS` marker. Telling a reader there to tap Share would send them
+ * looking for a button that is not in that browser, so they get the one
+ * instruction that does work instead: open the page in Safari.
+ */
+const IN_APP_BROWSER = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Line\/|Snapchat|TikTok|musical_ly|Twitter|LinkedInApp|Pinterest|GSA\/|WhatsApp/i
+
+export function isInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return IN_APP_BROWSER.test(navigator.userAgent)
+}
+
 /** True while the native Android prompt is available to replay. */
 export function promptAvailable(): boolean {
   return deferredPrompt !== null
