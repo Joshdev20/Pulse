@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { Avatar, DisplayName } from '@/components/Avatar'
 import { FollowButton } from '@/components/FollowButton'
 import { Button } from '@/components/UI'
-import { CalendarIcon, LinkIcon, LocationIcon, MailIcon } from '@/components/icons'
+import { CalendarIcon, LinkIcon, LocationIcon, MailIcon, MoreIcon } from '@/components/icons'
 import { formatCount, formatFullDate } from '@/lib/format'
 import { mediaSource } from '@/lib/api'
 import { useTheme } from '@/theme'
@@ -50,9 +50,25 @@ export function ProfileHeader({
           <View style={{ flex: 1 }} />
           <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 4 }}>
             {isSelf ? (
-              <>
-                {onEdit ? <Button label="Edit profile" variant="secondary" size="sm" onPress={onEdit} /> : null}
-              </>
+              onEdit ? (
+                <Pressable
+                  onPress={onEdit}
+                  hitSlop={10}
+                  accessibilityLabel="Profile menu"
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: theme.surfaceAlt,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                  }}
+                >
+                  <MoreIcon size={18} color={theme.text} />
+                </Pressable>
+              ) : null
             ) : (
               <>
                 {onMessage ? (
