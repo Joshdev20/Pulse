@@ -168,6 +168,14 @@ the public URL returns 502 until the dev server is bound to 12000.
 - Android gets a button that replays the native prompt. iOS cannot be triggered from the
   page at all, so it gets Share > Add to Home Screen instructions instead, and only in
   Safari — Chrome and Firefox on iOS have no such option, which `isIOSSafari` encodes.
+- An in-app browser (Instagram, Facebook, TikTok, `isInAppBrowser`) is the case that looks
+  like Safari and is not: it can install nothing, so it is shown the route that works —
+  open the page in Safari, or Chrome on Android — instead of a Share icon it does not
+  have. The Android button is suppressed there too, since `beforeinstallprompt` is never
+  replayed by an inbox WebView.
+- The install card sets its own inline display for the sentence's icon and emphasis.
+  Global `svg { display: block }` and the card-title `strong` rule both otherwise break
+  the instructions into stacked fragments.
 - The card is shown only to someone still using the site in a browser tab: `isStandalone`
   excludes an installed app, `platform === 'other'` excludes desktop, and it waits for a
   visible, non-hidden tab. A dismissal is remembered for 30 days.
@@ -305,9 +313,17 @@ the public URL returns 502 until the dev server is bound to 12000.
   sent before that normalisation existed, so a clip already sitting in a conversation
   starts working rather than only the ones sent afterwards. Idempotent, and it runs
   after `backfill_blobs` because that is what gives an older row its bytes.
-- `sniff` decides an MP4 is audio from its track list, not its brand: a recorder writes
-  a generic brand like `isom`, so `soun` present and `vide` absent is the test
-  (`_is_audio_mp4`). Brand-only detection filed every iOS voice note as a video.
+- `sniff` decides an MP4 from its track list, not its brand: a recorder writes a generic
+  brand like `isom`, so the handlers are read from the `hdlr` box inside each `trak`
+  (`_mp4_track_handlers`, `_is_audio_mp4`). Brand-only detection filed every iOS voice
+  note as a video. Read the boxes, never search the window for `soun`/`vide` as bytes:
+  metadata matches too, and four bytes say nothing about whether the list is complete.
+- A track list the window cut short returns "unknown", which the caller leaves as video.
+  `SNIFF_BYTES` is 64KB for that reason — a faststart `moov` grows with clip length, and
+  the previous 4KB decided long videos on a partial view.
+- A WebM is audio only when no picture codec appears: a screen recording muxes Opus
+  audio beside VP8/VP9, so `A_OPUS` present says nothing. Getting this wrong is not
+  cosmetic — the upload is then transcoded to audio-only and the picture is lost.
 - "Unavailable" in `VoiceNotePlayer` is a real state, not a cosmetic one: the element
   refused the bytes. It offers one tap to retry, keyed on the source URL so the
   re-fetched blob is not tarred with the previous failure — `useMediaStatus` takes an
