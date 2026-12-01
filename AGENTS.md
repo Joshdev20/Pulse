@@ -182,6 +182,21 @@ the public URL returns 502 until the dev server is bound to 12000.
 - A dismissal of Chrome's own dialog is not recorded as a refusal — that is a decision
   about the prompt, not the app, so the card stays and the button works again.
 
+### Official posts and announcements
+
+- Every post published from this repo carries a picture and a written description of it.
+  `scripts/post_card.py` renders the branded 1200x1500 card from a small JSON spec, so the
+  next announcement looks like the last instead of being hand-built each time. The card's
+  wording goes into the upload's `alt_text` — a media row with no description shows its
+  file name to a reader, which is what `434B4A7C-….png` under a post used to be.
+- No vendor credit appears on a post. A post drafted by an agent ends with
+  `Drafted with AI assistance; reviewed and posted by the Pulse team.` — the reader is told
+  a machine wrote it, without the tool being advertised.
+- Reach everyone in two calls: post as `@pulse`, then
+  `POST /api/admin/announcements {"post_id": …}`. Every account follows `@pulse` through
+  the compulsory follow, so the post also lands in the feed; the broadcast writes one
+  notification per active account and pushes it.
+
 ### Realtime
 
 - One socket per session, owned by `RealtimeContext`. Components never open their own
