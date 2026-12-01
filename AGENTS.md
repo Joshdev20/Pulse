@@ -135,6 +135,12 @@ the public URL returns 502 until the dev server is bound to 12000.
   one left the other showing the old icon. Keep writes going through `setTheme`.
 - Every list view needs a loading state (`FeedSkeleton`), an empty state (`EmptyState`),
   and an error state (`ErrorState`) from `components/UI.tsx`.
+- A feed entry folds a long body: `components/PostBody.tsx` clamps it to eight lines
+  with `-webkit-line-clamp` and offers "See more". Whether there is anything to fold is
+  measured (`scrollHeight` of the clamped `<p>` against its `clientHeight`), never inferred
+  from a character count, because the same text is six lines wide and twelve on a phone.
+  The detail page (`/p/:id`) renders `TranslatedText` directly and keeps the whole body:
+  a reader who opened a post asked for all of it.
 - Style with existing classes in `styles.css` and the CSS custom properties at the top of
   that file. Do not introduce a styling library or inline hex colours.
 - Every token in the theme blocks must resolve to a literal, never to itself. A typo like
