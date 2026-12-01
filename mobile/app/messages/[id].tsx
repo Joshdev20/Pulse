@@ -1,7 +1,9 @@
 /** One conversation: bubbles, day stamps, stickers, attachments and receipts. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  Alert,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -21,8 +23,20 @@ import { StickerPicker } from '@/components/StickerPicker'
 import { MenuSheet } from '@/components/UI'
 import { api, uploadMedia } from '@/lib/api'
 import { useTheme } from '@/theme'
-import { ArrowLeftIcon, ImageIcon, ReplyIcon, SendIcon, StickerIcon, TrashIcon } from '@/components/icons'
-import type { Media, Message, Sticker } from '@/lib/types'
+import {
+  ArrowLeftIcon,
+  ImageIcon,
+  PhoneIcon,
+  ReplyIcon,
+  SendIcon,
+  StickerIcon,
+  TrashIcon,
+  VideoIcon,
+} from '@/components/icons'
+import type { Media, Message, Sticker, User } from '@/lib/types'
+
+/** Where the web app keeps the same conversation, for calls it can host. */
+const WEB_APP = 'https://pulse-hazel-nine.vercel.app'
 
 export default function ConversationScreen() {
   const theme = useTheme()
@@ -36,6 +50,10 @@ export default function ConversationScreen() {
   const [actionFor, setActionFor] = useState<Message | null>(null)
   const [stickersOpen, setStickersOpen] = useState(false)
   const [viewer, setViewer] = useState<{ items: Media[]; index: number } | null>(null)
+  const [callSheet, setCallSheet] = useState(false)
+  // A thread with nothing but your own messages has no partner to read from the
+  // list, so the conversation itself supplies the header identity.
+  const [peerFromList, setPeerFromList] = useState<User | null>(null)
   const listRef = useRef<FlatList<Message>>(null)
   // Polling must never yank the list while someone is reading older messages.
   const nearBottom = useRef(true)
@@ -115,7 +133,52 @@ export default function ConversationScreen() {
     }
   }
 
-  const partner = messages?.find((message) => !message.mine)?.sender
+  // Opening the keyboard shrinks the thread; keep the newest message in view
+  // unless the reader has scrolled up into history.
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      if (nearBottom.current) listRef.current?.scrollToEnd({ animated: true })
+    })
+    return () => sub.remove()
+  }, [])
+
+  const partner = messages?.find((message) => !message.mine)?.sender ?? peerFromList
+
+  useEffect(() => {
+    if (partner) return
+    let active = true
+    api
+      .conversations()
+      .then((list) => {
+        if (active) setPeerFromList(list.find((item) => item.id === conversationId)?.partner ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [conversationId, partner])
+
+  /**
+   * Calls are WebRTC, which Expo Go cannot load: the native module ships only
+   * in an installed build. Rather than leave a button that silently fails, the
+   * sheet says so and points at the web app, which hosts the same call.
+   */
+  function startCall(mode: 'audio' | 'video') {
+    setCallSheet(false)
+    Alert.alert(
+      mode === 'video' ? 'Video calls' : 'Voice calls',
+      'Calls run on WebRTC, which this app does not ship yet, so a call placed here would have no audio. Calls from the web app reach this same account.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Copy web link',
+          onPress: () => {
+            void Clipboard.setStringAsync(`${WEB_APP}/messages`)
+          },
+        },
+      ],
+    )
+  }
 
   return (
     <KeyboardAvoidingView
@@ -142,13 +205,35 @@ export default function ConversationScreen() {
               <Pressable onPress={() => router.push(`/user/${partner.username}`)}>
                 <Avatar user={partner} size="sm" />
               </Pressable>
-              <Pressable style={{ flex: 1 }} onPress={() => router.push(`/user/${partner.username}`)}>
+              <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => router.push(`/user/${partner.username}`)}>
                 <DisplayName user={partner} size={15} />
-                <Text style={{ fontSize: 12, color: theme.faint }}>@{partner.username}</Text>
+                <Text numberOfLines={1} style={{ fontSize: 12, color: theme.faint }}>
+                  @{partner.username}
+                </Text>
               </Pressable>
+              <View style={{ flexDirection: 'row', flexShrink: 0 }}>
+                <Pressable
+                  onPress={() => setCallSheet(true)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Call options"
+                  style={{ width: 38, height: 38, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <PhoneIcon size={20} color={theme.text} />
+                </Pressable>
+                <Pressable
+                  onPress={() => startCall('video')}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Start a video call"
+                  style={{ width: 38, height: 38, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <VideoIcon size={21} color={theme.text} />
+                </Pressable>
+              </View>
             </>
           ) : (
-            <Text style={{ fontSize: 16, fontWeight: '700', color: theme.text }}>Conversation</Text>
+            <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: theme.text }}>Conversation</Text>
           )}
         </View>
       </View>
@@ -286,6 +371,23 @@ export default function ConversationScreen() {
           <SendIcon size={19} color={theme.accentInk} />
         </Pressable>
       </View>
+
+      <MenuSheet
+        visible={callSheet}
+        onClose={() => setCallSheet(false)}
+        items={[
+          {
+            label: 'Voice call',
+            icon: <PhoneIcon size={16} color={theme.text} />,
+            onPress: () => startCall('audio'),
+          },
+          {
+            label: 'Video call',
+            icon: <VideoIcon size={16} color={theme.text} />,
+            onPress: () => startCall('video'),
+          },
+        ]}
+      />
 
       <StickerPicker
         visible={stickersOpen}

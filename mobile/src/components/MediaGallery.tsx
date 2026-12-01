@@ -8,6 +8,7 @@ import { Image } from 'expo-image'
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useVideoPlayer, VideoView } from 'expo-video'
 import { mediaSource } from '@/lib/api'
+import { Waveform } from '@/components/Waveform'
 import { formatDuration } from '@/lib/format'
 import { useTheme } from '@/theme'
 import { radius } from '@/theme'
@@ -87,7 +88,7 @@ function clock(seconds: number): string {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
 }
 
-/** A posted audio clip: play button, progress and duration, like the web tile. */
+/** A posted audio clip: play button, animated waveform and duration. */
 function AudioRow({ media }: { media: Media }) {
   const theme = useTheme()
   const player = useAudioPlayer(mediaSource(media.url))
@@ -133,16 +134,14 @@ function AudioRow({ media }: { media: Media }) {
         )}
       </Pressable>
       <View style={{ flex: 1, gap: 6 }}>
-        <View style={{ height: 4, borderRadius: 2, backgroundColor: theme.border }}>
-          <View
-            style={{
-              width: `${Math.round(progress * 100)}%`,
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: theme.accent,
-            }}
-          />
-        </View>
+        <Waveform
+          seed={media.id}
+          progress={progress}
+          playing={status.playing}
+          height={30}
+          playedColor={theme.accent}
+          restColor={theme.borderStrong}
+        />
         <Text style={{ fontSize: 11.5, color: theme.muted }}>
           {status.playing ? clock(status.currentTime) : clock(duration)} · Audio
         </Text>

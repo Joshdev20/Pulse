@@ -19,18 +19,31 @@ export function UserRow({
 }) {
   const theme = useTheme()
   return (
-    <Pressable
-      onPress={() => router.push(`/user/${user.username}`)}
-      style={({ pressed }) => ({
+    // The follow control is a sibling of the tappable area, not a child of it:
+    // a button nested in a Pressable lets the row swallow the tap, so tapping
+    // Follow opened the profile instead of following.
+    <View
+      style={{
         flexDirection: 'row',
+        alignItems: 'center',
         gap: 12,
         paddingHorizontal: 18,
         paddingVertical: 14,
         borderBottomWidth: 1,
         borderBottomColor: theme.border,
-        backgroundColor: pressed ? theme.hoverWash : 'transparent',
-      })}
+      }}
     >
+      <Pressable
+        onPress={() => router.push(`/user/${user.username}`)}
+        style={({ pressed }) => ({
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          minWidth: 0,
+          opacity: pressed ? 0.75 : 1,
+        })}
+      >
       <Avatar user={user} size="md" />
       <View style={{ flex: 1, minWidth: 0 }}>
         <DisplayName user={user} />
@@ -44,7 +57,8 @@ export function UserRow({
         ) : null}
         {reason ? <Text style={{ fontSize: 12.5, color: theme.faint, marginTop: 4 }}>{reason}</Text> : null}
       </View>
+      </Pressable>
       {showFollow ? <FollowButton user={user} onChange={onChanged} /> : null}
-    </Pressable>
+    </View>
   )
 }

@@ -1,5 +1,6 @@
 /** Settings: the full profile edit from the web app, plus appearance. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Pressable as RNPressable } from 'react-native'
 import {
   KeyboardAvoidingView,
   Platform,
@@ -15,9 +16,17 @@ import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Avatar } from '@/components/Avatar'
 import { Button, Card, Field, Segmented } from '@/components/UI'
-import { ArrowLeftIcon, CheckIcon, TrashIcon, UploadIcon } from '@/components/icons'
+import { ArrowLeftIcon, BellIcon, CheckIcon, TrashIcon, UploadIcon } from '@/components/icons'
 import { api, mediaSource, uploadTo } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
+import {
+  disablePush,
+  enablePush,
+  pushSubtitle,
+  readPushChoice,
+  readPushPermission,
+} from '@/lib/notifications'
+import type { PushState } from '@/lib/notifications'
 import { setThemePreference, useTheme, useThemeMode } from '@/theme'
 
 const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ef4444', '#14b8a6']
@@ -346,6 +355,11 @@ export default function SettingsScreen() {
           </Card>
 
           <Card>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: theme.textStrong }}>Notifications</Text>
+            <PushRow userId={user.id} />
+          </Card>
+
+          <Card>
             <Text style={{ fontSize: 15, fontWeight: '700', color: theme.textStrong }}>Account</Text>
             <Text style={{ fontSize: 13, color: theme.muted, marginTop: 6 }}>@{user.username}</Text>
             {user.is_admin ? (
@@ -367,6 +381,106 @@ export default function SettingsScreen() {
           </Card>
         </ScrollView>
       </KeyboardAvoidingView>
+    </View>
+  )
+}
+
+/**
+ * Push notifications: the switch reflects the stored choice, and the line under
+ * it reflects the live permission state. A background read never moves the
+ * switch, so it cannot flip on its own while the screen is open.
+ */
+function PushRow({ userId }: { userId: number }) {
+  const theme = useTheme()
+  const [on, setOn] = useState(false)
+  const [state, setState] = useState<PushState>('undetermined')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void readPushChoice(userId).then((choice) => {
+      if (active) setOn(choice)
+    })
+    void readPushPermission().then((next) => {
+      if (active) setState(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [userId])
+
+  async function toggle(next: boolean) {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (next) {
+        const result = await enablePush(userId)
+        setState(result)
+        setOn(result === 'granted')
+      } else {
+        await disablePush(userId)
+        setOn(false)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        marginTop: 12,
+      }}
+    >
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: 17,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: theme.surfaceAlt,
+          borderWidth: 1,
+          borderColor: theme.border,
+        }}
+      >
+        <BellIcon size={17} color={on ? theme.accent : theme.muted} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>Push notifications</Text>
+        <Text style={{ fontSize: 12, color: theme.muted, marginTop: 2, lineHeight: 17 }}>
+          {pushSubtitle(state, on)}
+        </Text>
+      </View>
+      <RNPressable
+        onPress={() => void toggle(!on)}
+        disabled={busy || state === 'unsupported'}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: on }}
+        accessibilityLabel="Push notifications"
+        style={{
+          width: 50,
+          height: 30,
+          borderRadius: 15,
+          padding: 3,
+          justifyContent: 'center',
+          backgroundColor: on ? theme.accent : theme.border,
+          opacity: state === 'unsupported' ? 0.5 : 1,
+        }}
+      >
+        <View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: '#fff',
+            alignSelf: on ? 'flex-end' : 'flex-start',
+          }}
+        />
+      </RNPressable>
     </View>
   )
 }

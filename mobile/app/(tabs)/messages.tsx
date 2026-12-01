@@ -97,7 +97,9 @@ export default function MessagesScreen() {
                 <Avatar user={item.partner} size="lg" ring={item.unread_count > 0} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <DisplayName user={item.partner} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <DisplayName user={item.partner} />
+                    </View>
                     <RelativeTime iso={item.last_message_at} style={{ fontSize: 12.5, color: theme.faint }} />
                   </View>
                   <Text

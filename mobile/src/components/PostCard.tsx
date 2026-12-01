@@ -172,11 +172,11 @@ export function PostCard({
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             <Pressable
               onPress={() => router.push(`/user/${content.author.username}`)}
-              style={{ flexShrink: 0, maxWidth: '58%' }}
+              style={{ flexShrink: 1, minWidth: 0 }}
             >
               <DisplayName user={content.author} />
             </Pressable>
-            <Text numberOfLines={1} style={{ fontSize: 13.5, color: theme.muted, flexShrink: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ fontSize: 13.5, color: theme.muted, flexShrink: 3, minWidth: 0 }}>
               @{content.author.username}
             </Text>
             <Text style={{ color: theme.faint }}>·</Text>

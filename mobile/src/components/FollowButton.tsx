@@ -39,7 +39,16 @@ export function FollowButton({
     <Pressable
       onPress={toggle}
       disabled={busy}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={state.following ? `Unfollow ${user.username}` : `Follow ${user.username}`}
       style={({ pressed }) => ({
+        // Fixed width: inside a row the pill used to be squeezed by the text
+        // block until its radius made it read as a circle.
+        minWidth: size === 'sm' ? 84 : 96,
+        flexShrink: 0,
+        alignSelf: 'center',
+        alignItems: 'center',
         paddingHorizontal: size === 'sm' ? 14 : 18,
         paddingVertical: size === 'sm' ? 6 : 9,
         borderRadius: 999,

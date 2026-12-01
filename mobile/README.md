@@ -130,16 +130,24 @@ The phone app mirrors the web client screen for screen.
   people and tags.
 - **Alerts**: likes, replies, follows, mentions and announcements, mark all read.
 - **Chat**: conversation list with unread counts and call previews, threads with text,
-  photos, video, voice notes, stickers, replies, likes, edit, forward, delete, and call
-  entries. Threads poll while open and mark themselves read.
+  photos, video, voice notes (animated waveform), stickers, replies, likes, edit,
+  forward, delete, and call entries. The thread header carries voice and video call
+  buttons. Threads poll while open, mark themselves read, and keep the newest message
+  in view when the keyboard opens.
 - **Settings**: display name, bio, location, website, avatar and cover upload, avatar
-  colour, light/dark/system appearance, sign out.
+  colour, light/dark/system appearance, a push notification toggle, sign out.
 - **Admin console** for administrators: stats overview, user search with ban, unban,
   verify, promote and delete, plus post and reply moderation.
 
-Not in this version: live voice and video calls (the web app negotiates WebRTC through
-its own signalling, which needs a native WebRTC build), and push notifications for new
-activity (the app polls instead).
+Two things stop short of the web app, on purpose:
+
+- **Calls** are WebRTC, which needs a native module that Expo Go cannot load. The call
+  buttons in a thread therefore open a sheet that says so and offers the web link, so
+  the call still happens from the same account. Wiring `react-native-webrtc` into the
+  installed build is what would make them dial from the phone.
+- **Push notifications** switch on the iOS permission and record the choice per
+  account, but delivery needs the API to hold a device token and send through Expo's
+  push service. Until that exists the app polls for new activity, as it always has.
 
 ## Running it locally
 

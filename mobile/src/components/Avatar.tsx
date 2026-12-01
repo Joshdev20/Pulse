@@ -92,7 +92,9 @@ export function DisplayName({
       >
         {readName(user)}
       </Text>
-      {user.is_verified ? <VerifiedIcon size={Math.round(size * 1.2)} color={theme.sky} ink={theme.badgeInk} /> : null}
+      {user.is_verified ? (
+        <VerifiedIcon size={Math.round(size * 1.2)} color={theme.accent} ink={theme.badgeInk} />
+      ) : null}
     </View>
   )
 }

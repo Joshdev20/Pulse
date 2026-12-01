@@ -1,9 +1,10 @@
-/** A voice note: play button, progress bar and duration, sized for a bubble. */
+/** A voice note: play button, animated waveform and duration, sized for a bubble. */
 import { useEffect } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { mediaSource } from '@/lib/api'
 import { PauseIcon, PlayIcon } from '@/components/icons'
+import { Waveform } from '@/components/Waveform'
 import { useTheme } from '@/theme'
 import type { Media } from '@/lib/types'
 
@@ -28,7 +29,7 @@ export function AudioBubble({ media, mine }: { media: Media; mine: boolean }) {
   }, [status.didJustFinish, player])
 
   const ink = mine ? theme.accentInk : theme.text
-  const track = mine ? 'rgba(0,0,0,0.18)' : theme.border
+  const track = mine ? 'rgba(0,0,0,0.28)' : theme.borderStrong
 
   return (
     <View
@@ -59,17 +60,15 @@ export function AudioBubble({ media, mine }: { media: Media; mine: boolean }) {
       >
         {status.playing ? <PauseIcon size={16} color={ink} /> : <PlayIcon size={16} color={ink} />}
       </Pressable>
-      <View style={{ flex: 1, gap: 5 }}>
-        <View style={{ height: 3, borderRadius: 2, backgroundColor: track }}>
-          <View
-            style={{
-              width: `${Math.round(progress * 100)}%`,
-              height: 3,
-              borderRadius: 2,
-              backgroundColor: mine ? theme.accentInk : theme.accent,
-            }}
-          />
-        </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Waveform
+          seed={media.id}
+          progress={progress}
+          playing={status.playing}
+          height={24}
+          playedColor={mine ? theme.accentInk : theme.accent}
+          restColor={track}
+        />
         <Text style={{ fontSize: 11.5, color: mine ? theme.accentInk : theme.muted, opacity: 0.8 }}>
           {status.playing ? clock(position) : clock(duration)}
         </Text>

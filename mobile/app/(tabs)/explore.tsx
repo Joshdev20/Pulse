@@ -58,7 +58,9 @@ export default function ExploreScreen() {
 function LatestPosts() {
   const theme = useTheme()
   const { user } = useAuth()
-  const feed = usePostFeed('explore', (page) => api.feed('all', page))
+  // Latest is chronological, like the web Explore page. The home feed is
+  // relevance-ranked and shuffled, which is not what "Latest" means.
+  const feed = usePostFeed('explore', (page) => api.posts(page))
 
   if (feed.status === 'loading') return <FeedSkeleton rows={5} />
   if (feed.status === 'error') return <ErrorState message={feed.error ?? ''} onRetry={feed.refresh} />
