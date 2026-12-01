@@ -154,16 +154,22 @@ EAS's macOS runners; see below.
 
 ## Building for iOS with EAS
 
-One-time setup, from `mobile/`:
+The project is already linked to EAS: `app.config.ts` carries the project id and owner
+(`@joshdev2355/pulse`), so no `eas init` is needed. Authenticate once, from `mobile/`:
 
 ```bash
-npx eas-cli@latest login            # your Expo account
-npx eas-cli@latest init             # links the project, writes the project id
+npx eas-cli@latest login            # your Expo account, interactive
 ```
 
-`eas init` prints a project id. It is safe to commit. If you would rather keep it out
-of the repository, put it in `.env.local` as `EAS_PROJECT_ID` — `app.config.ts` reads
-it from there and the repository stays generic.
+For a script or CI, skip the login and export a token instead:
+
+```bash
+export EXPO_TOKEN=...               # expo.dev → Access tokens
+npx eas-cli@latest build --platform ios --profile preview
+```
+
+Everything on the Expo side fits the free plan: 15 iOS builds a month, low-priority
+queue, 45-minute timeout. The one thing Expo cannot supply is Apple code signing.
 
 Build profiles in `eas.json`:
 
@@ -172,6 +178,19 @@ Build profiles in `eas.json`:
 | `development` | Dev client with the Metro debugger attached | Internal (registered devices) |
 | `preview` | Release build of the app for testing, no dev tools | Internal (registered devices) |
 | `production` | App Store build, build number auto-increments | Store |
+
+All three build on the default worker, which the free plan covers.
+
+### The one paid prerequisite
+
+An iPhone will not run an app that Apple has not signed, so an internal build needs a
+**paid Apple Developer Program membership** (99 USD/year). With a free Apple ID, Apple
+only signs apps through Xcode on a Mac, for seven days at a time, and EAS cannot use
+that. Expo's own tooling, from the build to the install page, is free.
+
+Without the membership the app can still run on the phone through Expo Go (`npm start`),
+and the web app can be added to the home screen from Safari. Neither is an installed
+native app.
 
 Build the app for your own phone:
 

@@ -5,8 +5,9 @@ import type { ConfigContext, ExpoConfig } from 'expo/config'
 const IOS_BUNDLE_IDENTIFIER =
   process.env.IOS_BUNDLE_IDENTIFIER?.trim() || 'com.joshdev20.pulse'
 const ANDROID_PACKAGE = process.env.ANDROID_PACKAGE?.trim() || 'com.joshdev20.pulse'
-const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID?.trim() || undefined
-const EAS_OWNER = process.env.EAS_OWNER?.trim() || undefined
+const EAS_PROJECT_ID =
+  process.env.EAS_PROJECT_ID?.trim() || '7123adbb-d332-4fc6-be85-c17d97c6ca30'
+const EAS_OWNER = process.env.EAS_OWNER?.trim() || 'joshdev2355'
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -23,7 +24,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     supportsTablet: false,
     bundleIdentifier: IOS_BUNDLE_IDENTIFIER,
-    buildNumber: '1',
     // Set to false so App Store Connect does not ask the export-compliance
     // question on every upload. The app only uses standard HTTPS.
     config: {
@@ -76,8 +76,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     typedRoutes: true,
   },
   extra: {
-    // `eas init` writes this. Keeping it in the environment lets a fork build
-    // under its own EAS account without editing tracked files.
-    ...(EAS_PROJECT_ID ? { eas: { projectId: EAS_PROJECT_ID } } : {}),
+    eas: { projectId: EAS_PROJECT_ID },
   },
 })
