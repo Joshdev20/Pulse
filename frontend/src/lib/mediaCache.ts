@@ -48,9 +48,55 @@ function filenameFrom(header: string | null): string | null {
   return match ? decodeURIComponent(match[1]) : null
 }
 
+/**
+ * How many media downloads may be in flight at once.
+ *
+ * A feed mounts a dozen tiles in the same tick, and every one of them used to
+ * start downloading immediately. On a phone those downloads share a single
+ * mobile pipe, so instead of the first pictures arriving early, all of them
+ * arrived at roughly the same late moment — the reader scrolled past skeletons
+ * and concluded that images had become slow. Four at a time lets the top of the
+ * feed finish while the rest queue, in the order the tiles asked for their
+ * bytes, which is the order they appear on the page.
+ *
+ * Four rather than one: browsers open several connections to a host anyway, and
+ * a single slot would make a feed feel serial.
+ */
+const MAX_IN_FLIGHT = 4
+let inFlight = 0
+const waiting: Array<() => void> = []
+
+function takeSlot(): Promise<void> {
+  if (inFlight < MAX_IN_FLIGHT) {
+    inFlight += 1
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve) => waiting.push(resolve))
+}
+
+function freeSlot() {
+  const next = waiting.shift()
+  // The slot is handed over rather than released and re-taken, so a burst of
+  // finishes cannot briefly exceed the limit.
+  if (next) next()
+  else inFlight -= 1
+}
+
 async function fetchAsset(
   path: string,
   revalidate = false,
+): Promise<MediaAsset & { bytes: number }> {
+  await takeSlot()
+  try {
+    return await downloadAsset(path, revalidate)
+  } finally {
+    freeSlot()
+  }
+}
+
+async function downloadAsset(
+  path: string,
+  revalidate: boolean,
 ): Promise<MediaAsset & { bytes: number }> {
   const token = getToken()
   const response = await fetch(apiUrl(path), {
