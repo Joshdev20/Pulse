@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Composer } from '../components/Composer'
 import { InfiniteFeed } from '../components/InfiniteFeed'
+import { InstallNotice } from '../components/InstallNotice'
 import { PostCard } from '../components/PostCard'
 import { EmptyState, ErrorState, FeedSkeleton } from '../components/UI'
 import { UsersIcon, SparkIcon } from '../components/Icons'
@@ -123,6 +124,8 @@ export function HomePage() {
       </header>
 
       <Composer onPosted={feed.prepend} />
+
+      <InstallNotice />
 
       {feed.loading && <FeedSkeleton rows={5} />}
 

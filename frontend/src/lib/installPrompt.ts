@@ -22,6 +22,9 @@ export type InstallPlatform = 'android' | 'ios' | 'other'
 
 const DISMISS_KEY = 'pulse.install.dismissed'
 
+/** Dismissal of the in-feed notice, kept apart from the floating card's. */
+const NOTICE_DISMISS_KEY = 'pulse.install.notice.dismissed'
+
 /** How long a "Not now" lasts before the offer returns. */
 const SNOOZE_MS = 30 * 24 * 60 * 60 * 1000
 
@@ -120,6 +123,7 @@ export function subscribePrompt(listener: () => void): () => void {
 function clearDismissal(): void {
   try {
     localStorage.removeItem(DISMISS_KEY)
+    localStorage.removeItem(NOTICE_DISMISS_KEY)
   } catch {
     // Private browsing can refuse storage. A prompt shown again is a far smaller
     // problem than a crash, so the failure is swallowed.
@@ -135,10 +139,28 @@ export function dismissInstall(): void {
   }
 }
 
+/** Record a dismissal of the in-feed notice. */
+export function dismissNotice(): void {
+  try {
+    localStorage.setItem(NOTICE_DISMISS_KEY, String(Date.now()))
+  } catch {
+    // See clearDismissal.
+  }
+}
+
+/** True if the in-feed notice was dismissed recently. */
+export function noticeDismissed(): boolean {
+  return snoozed(NOTICE_DISMISS_KEY)
+}
+
 /** True if the user declined recently and should not be asked again yet. */
 export function dismissedRecently(): boolean {
+  return snoozed(DISMISS_KEY)
+}
+
+function snoozed(key: string): boolean {
   try {
-    const raw = localStorage.getItem(DISMISS_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return false
     const at = Number(raw)
     if (!Number.isFinite(at)) return false
