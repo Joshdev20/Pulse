@@ -120,7 +120,6 @@ function Layout() {
       {/* Rendered inside the authenticated shell so popups and the chime only
           run while a session is active, even when the tab is in the background. */}
       <NotificationCenter />
-      <InstallPrompt />
       {composeOpen && (
         <Modal title="New post" onClose={() => setComposeOpen(false)}>
           <Composer autoFocus onPosted={() => setComposeOpen(false)} />
@@ -143,59 +142,65 @@ export function App() {
   // AuthProvider lives in main.tsx, above the router. Mounting it here too
   // would run a second, unused session check and double every auth request.
   return (
-    <Routes>
-      <Route
-        path="/login"
-        element={
-          <RedirectIfAuthed>
-            <LoginPage />
-          </RedirectIfAuthed>
-        }
-      />
-      <Route
-        path="/register"
-        element={
-          <RedirectIfAuthed>
-            <RegisterPage />
-          </RedirectIfAuthed>
-        }
-      />
-      <Route
-        path="/forgot-password"
-        element={
-          <RedirectIfAuthed>
-            <ForgotPasswordPage />
-          </RedirectIfAuthed>
-        }
-      />
-      {/* Not wrapped in RedirectIfAuthed: the reset itself signs the user in,
-          and a signed-in visitor may still be following an emailed link. */}
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
+    <>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <RedirectIfAuthed>
+              <LoginPage />
+            </RedirectIfAuthed>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <RedirectIfAuthed>
+              <RegisterPage />
+            </RedirectIfAuthed>
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            <RedirectIfAuthed>
+              <ForgotPasswordPage />
+            </RedirectIfAuthed>
+          }
+        />
+        {/* Not wrapped in RedirectIfAuthed: the reset itself signs the user in,
+            and a signed-in visitor may still be following an emailed link. */}
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-      {/* Public: a profile and its posts answer without a session, so a shared
-          link works for a visitor and a crawler reads the same page a person
-          sees. Deliberately outside RequireAuth for that reason, and not
-          server-rendered differently for bots — serving a crawler more than a
-          human is cloaking. */}
-      <Route element={<Shell />}>
-        <Route path="/u/:username" element={<ProfilePage />} />
+        {/* Public: a profile and its posts answer without a session, so a shared
+            link works for a visitor and a crawler reads the same page a person
+            sees. Deliberately outside RequireAuth for that reason, and not
+            server-rendered differently for bots — serving a crawler more than a
+            human is cloaking. */}
+        <Route element={<Shell />}>
+          <Route path="/u/:username" element={<ProfilePage />} />
 
-        {/* Everything below requires a session, nested inside the same shell so
-            moving between a profile and these pages keeps it mounted. */}
-        <Route element={<RequireAuth />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/explore" element={<ExplorePage />} />
-          <Route path="/search" element={<SearchPage />} />
-          <Route path="/p/:postId" element={<PostDetailPage />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/messages" element={<MessagesPage />} />
-          <Route path="/messages/:conversationId" element={<MessagesPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/compose" element={<ComposerPage />} />
-          <Route path="*" element={<NotFoundPage />} />
+          {/* Everything below requires a session, nested inside the same shell so
+              moving between a profile and these pages keeps it mounted. */}
+          <Route element={<RequireAuth />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/explore" element={<ExplorePage />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/p/:postId" element={<PostDetailPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/messages" element={<MessagesPage />} />
+            <Route path="/messages/:conversationId" element={<MessagesPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/compose" element={<ComposerPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
         </Route>
-      </Route>
-    </Routes>
+      </Routes>
+      {/* Outside the routes on purpose: the reader most worth offering an app to
+          is the one who has not signed in yet, and the sign-in screen is the
+          first page a browser visitor sees. */}
+      <InstallPrompt />
+    </>
   )
 }

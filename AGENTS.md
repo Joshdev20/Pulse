@@ -193,6 +193,12 @@ the public URL returns 502 until the dev server is bound to 12000.
 - The card is shown only to someone still using the site in a browser tab: `isStandalone`
   excludes an installed app, `platform === 'other'` excludes desktop, and it waits for a
   visible, non-hidden tab. A dismissal is remembered for 30 days.
+- It is mounted in `App`, outside `<Routes>`, not in the signed-in shell. The reader most
+  worth offering an app to is the one who has not signed in yet, and the sign-in screen is
+  the first page a browser visitor lands on. Moving it back inside the shell hides the
+  offer from exactly those people. On the sign-in screens the card is fixed over the
+  bottom of the page, so `body:has(.install-prompt) .auth-panel` reserves its height —
+  without that it covers "Create an account" on a phone.
 - A dismissal of Chrome's own dialog is not recorded as a refusal — that is a decision
   about the prompt, not the app, so the card stays and the button works again.
 

@@ -5237,6 +5237,13 @@ h4 {
   .install-prompt {
     bottom: calc(78px + env(safe-area-inset-bottom));
   }
+
+  /* The sign-in screens have no tab bar under them, so the card lands on the
+     links below the form. Reserve its height there while it is on screen, and
+     only then, so a dismissed card leaves no gap behind. */
+  body:has(.install-prompt) .auth-panel {
+    padding-bottom: 250px;
+  }
 }
 
 @media (max-width: 420px) {
