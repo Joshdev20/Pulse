@@ -5263,6 +5263,62 @@ h4 {
   }
 }
 
+/* The same offer as a row in the feed: part of the page rather than floating
+   over it, so it is seen without being looked for. */
+.install-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  margin: 12px 12px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+}
+
+.install-notice-mark {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.install-notice-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.install-notice-text > strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.install-notice-text p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.install-notice-text p strong {
+  display: inline;
+  color: var(--text);
+}
+
+.install-notice-icon {
+  display: inline;
+  vertical-align: -2px;
+  margin: 0 2px;
+  color: var(--accent);
+}
+
+.install-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 
 /* ============================================================
    Stickers

@@ -201,6 +201,13 @@ the public URL returns 502 until the dev server is bound to 12000.
   without that it covers "Create an account" on a phone.
 - A dismissal of Chrome's own dialog is not recorded as a refusal — that is a decision
   about the prompt, not the app, so the card stays and the button works again.
+- The feed carries the offer as a row (`components/InstallNotice.tsx`) instead of the
+  floating card, and `App` skips the card on `/` so the two never stack. The row is
+  shown on every platform except an installed app, desktop included: a row inside the
+  feed is there to be seen, and the card's desktop exclusion was about a floating overlay
+  with nothing to point at. It has its own dismissal key
+  (`pulse.install.notice.dismissed`, 30 days), so a "not now" on the old card does not
+  hide the row that replaced it.
 
 ### Official posts and announcements
 

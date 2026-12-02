@@ -141,6 +141,7 @@ function ComposerPage() {
 export function App() {
   // AuthProvider lives in main.tsx, above the router. Mounting it here too
   // would run a second, unused session check and double every auth request.
+  const { pathname } = useLocation()
   return (
     <>
       <Routes>
@@ -199,8 +200,9 @@ export function App() {
       </Routes>
       {/* Outside the routes on purpose: the reader most worth offering an app to
           is the one who has not signed in yet, and the sign-in screen is the
-          first page a browser visitor sees. */}
-      <InstallPrompt />
+          first page a browser visitor sees. The feed carries its own row instead
+          of the floating card, so the two never stack. */}
+      {pathname !== '/' && <InstallPrompt />}
     </>
   )
 }
