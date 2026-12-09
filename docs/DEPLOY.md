@@ -142,6 +142,18 @@ python scripts/migrate_pg.py --from "$OLD_URL" --to "$NEW_URL" \
 - When the copy is done, point `DATABASE_URL` at the new host and let the app
   run `ensure_schema` at boot; `AUTO_SEED` is a no-op once users exist.
 
+Confirm the target before pointing production at it:
+
+```bash
+python scripts/db_check.py "$NEW_URL"
+```
+
+It compares every table and column the models define against the live database,
+prints a row count per table, and exits non-zero if anything is missing. A
+schema-complete database with zero users exits 0 but says to boot once with
+`AUTO_SEED=true`. Add `--allow-empty` when an empty database is the intended end
+state.
+
 ---
 
 ## 2. Deploy the frontend to Vercel
