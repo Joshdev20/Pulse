@@ -145,6 +145,27 @@ def _close_calls_left_open_by_a_restart(db=None) -> None:
             db.close()
 
 
+def _backfill_video_posters() -> None:
+    """Give a video uploaded before poster capture a frame to show first.
+
+    A tile with no poster stays empty until the whole clip has downloaded,
+    which on a large video is the difference between a feed that paints and
+    one that looks broken. Idempotent, so the boots after the first do no work.
+    """
+    from .database import SessionLocal
+    from .routers.media import backfill_posters
+
+    db = SessionLocal()
+    try:
+        filled = backfill_posters(db)
+        if filled:
+            print(f"Added {filled} video poster(s).")
+    except Exception as exc:  # noqa: BLE001 - startup must survive a bad row
+        print(f"Video poster backfill skipped: {exc}")
+    finally:
+        db.close()
+
+
 def _backfill_like_views() -> None:
     """Treat a like as proof of a view.
 
@@ -214,6 +235,7 @@ async def lifespan(_app: FastAPI):
     # After the blob backfill: it is what gives an older row the bytes this
     # conversion needs.
     _backfill_audio()
+    _backfill_video_posters()
     _backfill_like_views()
     _warn_on_push_misconfiguration()
     if settings.auto_seed:

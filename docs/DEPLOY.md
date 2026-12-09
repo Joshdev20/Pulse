@@ -154,6 +154,19 @@ schema-complete database with zero users exits 0 but says to boot once with
 `AUTO_SEED=true`. Add `--allow-empty` when an empty database is the intended end
 state.
 
+Then clean up the attachments a restore cannot carry:
+
+```bash
+python scripts/repair_media.py "$NEW_URL"           # report
+python scripts/repair_media.py "$NEW_URL" --apply   # commit
+```
+
+Rows whose bytes only ever existed on the old host's disk are deleted (with any
+post left blank by that, and any avatar or cover pointing at them); videos that
+survived get a poster frame extracted with ffmpeg so their tiles paint. Run it
+where the old uploads directory still exists and the same script copies those
+files into the database instead of deleting the rows.
+
 ---
 
 ## 2. Deploy the frontend to Vercel

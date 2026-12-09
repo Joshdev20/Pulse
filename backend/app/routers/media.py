@@ -457,3 +457,38 @@ def backfill_audio(db) -> int:
     if repaired:
         db.commit()
     return repaired
+
+
+def backfill_posters(db, *, commit: bool = True) -> int:
+    """Give the videos uploaded before poster capture a still tile.
+
+    A tile with no poster cannot paint until the whole clip has arrived, because
+    ``/api/media/{id}`` answers with the entire file; a 12MB video is 12MB of
+    blank tile. Those rows predate the browser capture, so one frame is taken
+    here with the same routine the upload path falls back to. Only rows that
+    still hold their bytes are touched, and only when ffmpeg is available.
+    Idempotent: ``poster_content_type`` doubles as the has-poster flag, so the
+    boots after the first do no work.
+    """
+    if not video.ffmpeg_available():
+        return 0
+
+    filled = 0
+    rows = db.scalars(
+        select(Media)
+        .where(Media.kind == "video", Media.poster_content_type.is_(None))
+        .order_by(Media.id)
+    ).all()
+    for media in rows:
+        blob = media.blob
+        if not blob:
+            continue
+        poster = video.extract_poster(blob)
+        if poster is None:
+            continue
+        media.poster_content_type = "image/jpeg"
+        media.poster_blob = poster
+        filled += 1
+    if filled and commit:
+        db.commit()
+    return filled
