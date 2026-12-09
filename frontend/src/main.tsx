@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { App } from './App'
 import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './context/ToastContext'
+import { watchForNewBuild } from './lib/appVersion'
 import './styles.css'
 
 const container = document.getElementById('root')
@@ -22,6 +23,8 @@ if ('serviceWorker' in navigator) {
       .catch(() => undefined)
   })
 }
+
+watchForNewBuild()
 
 createRoot(container).render(
   <StrictMode>

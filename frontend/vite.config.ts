@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -21,8 +23,28 @@ export default defineConfig(({ mode }) => {
 
   const backend = process.env.VITE_API_PROXY ?? 'http://127.0.0.1:8000'
 
+  // Identifies this build. A tab that is left open never asks for index.html
+  // again, so it keeps running whatever bundle it started with; it compares
+  // this string against `version.json` on the server to notice a deploy.
+  const buildVersion = (
+    process.env.VERCEL_GIT_COMMIT_SHA || String(Date.now())
+  ).slice(0, 12)
+
   return {
-    plugins: [react()],
+    define: { __APP_VERSION__: JSON.stringify(buildVersion) },
+    plugins: [
+      react(),
+      {
+        name: 'emit-build-version',
+        apply: 'build',
+        closeBundle() {
+          writeFileSync(
+            resolve(__dirname, 'dist/version.json'),
+            `${JSON.stringify({ version: buildVersion })}\n`,
+          )
+        },
+      },
+    ],
     server: {
       host: true,
       port: Number(process.env.PORT ?? 5173),

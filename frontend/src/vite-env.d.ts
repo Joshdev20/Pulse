@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+/** Build identity, injected by vite.config.ts. */
+declare const __APP_VERSION__: string
+
 interface ImportMetaEnv {
   /**
    * Absolute base URL of the API, e.g. `https://pulse-api.onrender.com`.
