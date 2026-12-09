@@ -396,6 +396,34 @@ def download(
     return FileResponse(path, media_type=media.content_type, headers=headers)
 
 
+def _backfill_ids(db, *criteria) -> list[int]:
+    """The ids a repair still has to visit, without loading a single blob.
+
+    Selecting whole ``Media`` rows here is what made a boot cost as much memory
+    as the media it repaired: every row's deferred ``blob`` stayed alive in the
+    result list for the length of the loop, so the peak was the sum of the
+    files. On the 512MB instance that is an OOM at startup, and because the
+    repair runs on every boot it came back after the restart it caused.
+    """
+    return list(db.scalars(select(Media.id).where(*criteria).order_by(Media.id)))
+
+
+# Rows committed at a time by the repairs below. Small enough that one batch of
+# blobs is a few tens of megabytes at worst, large enough that the commits do
+# not dominate the boot.
+BACKFILL_BATCH = 8
+
+
+def _release(db, *, commit: bool) -> None:
+    """Persist a batch and let go of its blobs before the next one is read."""
+    if not commit:
+        return
+    db.commit()
+    # Expiry, not expunge: a caller holding a reference to a row can still use
+    # it, while the bytes it carried become collectable.
+    db.expire_all()
+
+
 def backfill_blobs(db) -> int:
     """Copy any on-disk upload that has no database copy into its row.
 
@@ -405,19 +433,20 @@ def backfill_blobs(db) -> int:
     startup must not fail because a file could not be read.
     """
     repaired = 0
-    rows = db.scalars(select(Media).where(Media.blob.is_(None)).order_by(Media.id)).all()
-    for media in rows:
+    ids = _backfill_ids(db, Media.blob.is_(None))
+    for index, media_id in enumerate(ids, start=1):
+        media = db.get(Media, media_id)
         try:
             path = storage.resolve(media.stored_name)
-            if not os.path.exists(path):
-                continue
-            with open(path, "rb") as file:
-                media.blob = file.read()
-            repaired += 1
+            if os.path.exists(path):
+                with open(path, "rb") as file:
+                    media.blob = file.read()
+                repaired += 1
         except (ValueError, OSError):
-            continue
-    if repaired:
-        db.commit()
+            pass
+        if index % BACKFILL_BATCH == 0:
+            _release(db, commit=True)
+    _release(db, commit=True)
     return repaired
 
 
@@ -438,24 +467,25 @@ def backfill_audio(db) -> int:
         return 0
 
     repaired = 0
-    rows = db.scalars(
-        select(Media).where(Media.kind == "audio").order_by(Media.id)
-    ).all()
-    for media in rows:
+    ids = _backfill_ids(db, Media.kind == "audio")
+    for index, media_id in enumerate(ids, start=1):
+        media = db.get(Media, media_id)
         blob = media.blob
         if not blob or audio.is_universal(blob, media.content_type):
-            continue
-        converted = audio.to_universal(blob)
-        if converted is None:
-            continue
-        data, content_type = converted
-        media.blob = data
-        media.content_type = content_type
-        media.size_bytes = len(data)
-        media.stored_name = storage.store(data, storage.ALLOWED_TYPES[content_type])
-        repaired += 1
-    if repaired:
-        db.commit()
+            pass
+        else:
+            converted = audio.to_universal(blob)
+            if converted is not None:
+                data, content_type = converted
+                media.blob = data
+                media.content_type = content_type
+                media.size_bytes = len(data)
+                media.stored_name = storage.store(data, storage.ALLOWED_TYPES[content_type])
+                repaired += 1
+        del blob
+        if index % BACKFILL_BATCH == 0:
+            _release(db, commit=True)
+    _release(db, commit=True)
     return repaired
 
 
@@ -474,21 +504,18 @@ def backfill_posters(db, *, commit: bool = True) -> int:
         return 0
 
     filled = 0
-    rows = db.scalars(
-        select(Media)
-        .where(Media.kind == "video", Media.poster_content_type.is_(None))
-        .order_by(Media.id)
-    ).all()
-    for media in rows:
+    ids = _backfill_ids(db, Media.kind == "video", Media.poster_content_type.is_(None))
+    for index, media_id in enumerate(ids, start=1):
+        media = db.get(Media, media_id)
         blob = media.blob
-        if not blob:
-            continue
-        poster = video.extract_poster(blob)
-        if poster is None:
-            continue
-        media.poster_content_type = "image/jpeg"
-        media.poster_blob = poster
-        filled += 1
-    if filled and commit:
-        db.commit()
+        if blob:
+            poster = video.extract_poster(blob)
+            if poster is not None:
+                media.poster_content_type = "image/jpeg"
+                media.poster_blob = poster
+                filled += 1
+        del blob
+        if index % BACKFILL_BATCH == 0:
+            _release(db, commit=commit)
+    _release(db, commit=commit)
     return filled

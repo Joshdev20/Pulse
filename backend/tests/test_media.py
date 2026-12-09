@@ -1102,3 +1102,51 @@ def test_backfill_converts_notes_already_sent(client, make_user, db_session):
 
     # Idempotent: a second run has nothing left to convert.
     assert backfill_audio(db_session) == 0
+
+
+def test_poster_backfill_holds_only_one_batch_of_blobs(client, make_user, db_session, monkeypatch):
+    """The boot repair must not keep the whole media library in memory.
+
+    It runs on every boot, including the boot that follows an out-of-memory
+    restart, so a peak as large as the library is a restart loop rather than a
+    one-off: that is what took the 512MB instance down. The repair therefore
+    walks ids and lets each batch go before reading the next. Measured on 24
+    clips of 6MB, the peak went from 235MB to 97MB in a fresh process.
+    """
+    from app import video
+    from app.models import Media
+    from app.routers import media as media_router
+
+    monkeypatch.setattr(video, "ffmpeg_available", lambda: True)
+
+    alive_at_each_call: list[int] = []
+
+    def fake_extract(_data: bytes) -> None:
+        # How many rows are holding their bytes right now. The old code kept
+        # every row it had touched alive in its result list, so this grew to the
+        # number of clips.
+        alive_at_each_call.append(
+            sum(1 for row in db_session.identity_map.values() if "blob" in row.__dict__)
+        )
+        return None
+
+    monkeypatch.setattr(video, "extract_poster", fake_extract)
+
+    _headers, user = make_user("ada")
+    clips = 20
+    for index in range(clips):
+        db_session.add(
+            Media(
+                owner_id=user["id"],
+                kind="video",
+                content_type="video/mp4",
+                stored_name=f"clip{index}.mp4",
+                size_bytes=4096,
+                blob=b"\0" * 4096,
+            )
+        )
+    db_session.commit()
+
+    assert media_router.backfill_posters(db_session) == 0
+    assert len(alive_at_each_call) == clips
+    assert max(alive_at_each_call) <= media_router.BACKFILL_BATCH

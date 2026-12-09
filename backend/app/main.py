@@ -31,6 +31,23 @@ from .schema import ensure_schema
 logger = logging.getLogger("pulse.main")
 
 
+def _resident_mb() -> float | None:
+    """This process's resident set size, for the one line the log can afford.
+
+    The free instance is 512MB and an out-of-memory kill leaves no trace of how
+    close a boot came, so a single line at the end of startup is the only
+    evidence available after the fact.
+    """
+    try:
+        with open("/proc/self/status", encoding="ascii") as status:
+            for line in status:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) / 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
 def _backfill_media_blobs() -> None:
     """Copy on-disk uploads written before the ``blob`` column into the database.
 
@@ -262,6 +279,12 @@ async def lifespan(_app: FastAPI):
     # Finalise calls whose end frame never arrived, so an abandoned call cannot
     # sit as "Calling…" in a thread that is already open.
     sweeper = asyncio.create_task(_sweep_calls_forever())
+    resident = _resident_mb()
+    if resident is not None:
+        # `print`, not the app's logger: that logger has no handler and defaults
+        # to WARNING, so an info line would never reach the host's log. Flushed
+        # because stdout is block-buffered under a process manager.
+        print(f"Startup finished; resident memory {resident:.0f}MB", flush=True)
     try:
         yield
     finally:
