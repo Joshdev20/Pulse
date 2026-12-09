@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../lib/api'
+import { cleanBody } from '../lib/format'
 import { PostText } from './PostCard'
 import { TranslateIcon } from './Icons'
 import type { Post } from '../lib/types'
@@ -57,7 +58,7 @@ export function TranslatedText({ post, className }: TranslatedTextProps) {
   return (
     <>
       {showing && translated ? (
-        <p className={`${className ?? ''} post-translated`.trim()}>{translated}</p>
+        <p className={`${className ?? ''} post-translated`.trim()}>{cleanBody(translated)}</p>
       ) : (
         <PostText body={post.body} className={className} />
       )}

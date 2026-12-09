@@ -19,13 +19,13 @@ import { PostBody } from './PostBody'
 import { Dropdown, RelativeTime } from './UI'
 import { api } from '../lib/api'
 import * as queryCache from '../lib/queryCache'
-import { formatCount, segmentBody } from '../lib/format'
+import { cleanBody, formatCount, segmentBody } from '../lib/format'
 import type { Post } from '../lib/types'
 
 export function PostText({ body, className }: { body: string; className?: string }) {
   return (
     <p className={className}>
-      {segmentBody(body).map((segment, index) => {
+      {segmentBody(cleanBody(body)).map((segment, index) => {
         if (segment.type === 'tag') {
           return (
             <Link key={index} className="hashtag" to={`/search?q=${encodeURIComponent('#' + segment.value)}`}>

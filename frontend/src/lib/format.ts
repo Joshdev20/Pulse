@@ -90,6 +90,20 @@ export type Segment =
 
 const SEGMENT_RE = /(#[\w]{1,50}|@[A-Za-z0-9_]{3,32})/g
 
+/**
+ * A body as it should be laid out.
+ *
+ * Post text is drawn with `white-space: pre-wrap` so a caption keeps its line
+ * breaks, and that also means a leading space or blank line is drawn literally:
+ * the caption drops below the author row and starts indented. The write paths
+ * strip it, but a row can still arrive that way from a restore, a translation,
+ * or a client that does not, so the text is trimmed here, where it is drawn.
+ * Only the ends are touched — indentation further down belongs to the author.
+ */
+export function cleanBody(body: string): string {
+  return body.replace(/^[\s\u200b]+/, '').replace(/\s+$/, '')
+}
+
 export function segmentBody(body: string): Segment[] {
   const segments: Segment[] = []
   let lastIndex = 0
