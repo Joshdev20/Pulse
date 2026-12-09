@@ -1053,10 +1053,16 @@ h4 {
 
 .post-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
-  flex-wrap: wrap;
   min-width: 0;
+}
+
+/* The menu is the one thing on this line that cannot give way: it stays put
+   while the name and handle shorten around it. */
+.post-head-menu {
+  margin-left: auto;
+  flex: none;
 }
 
 /* The author name and handle are user input. On a narrow screen, or with a
@@ -1067,7 +1073,6 @@ h4 {
   font-size: 15px;
   color: var(--text);
   min-width: 0;
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1090,6 +1095,11 @@ h4 {
 .post-time {
   color: var(--text-faint);
   font-size: 13.5px;
+}
+
+.post-time,
+.post-dot {
+  flex: none;
 }
 
 .post-dot {
@@ -2031,9 +2041,9 @@ h4 {
 
 .comment-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .comment-body {

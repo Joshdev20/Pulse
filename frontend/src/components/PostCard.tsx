@@ -232,7 +232,7 @@ export function PostCard({
             <RelativeTime iso={content.created_at} className="post-time" />
             {content.edited_at && <span className="post-time">(edited)</span>}
 
-            <div style={{ marginLeft: 'auto' }} onClick={(event) => event.stopPropagation()}>
+            <div className="post-head-menu" onClick={(event) => event.stopPropagation()}>
               <Dropdown trigger={() => <MoreIcon size={18} />}>
                 {(close) => (
                   <>

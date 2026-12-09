@@ -101,7 +101,7 @@ function CommentNode({
             <span className="post-dot">·</span>
             <RelativeTime iso={comment.created_at} className="post-time" />
             {canDelete && (
-              <div style={{ marginLeft: 'auto' }}>
+              <div className="post-head-menu">
                 <button
                   type="button"
                   className="icon-btn danger"
