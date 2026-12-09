@@ -120,6 +120,28 @@ The engine is configured with `pool_pre_ping` and a 280s `pool_recycle` for
 Postgres, because hosted Postgres (and poolers in front of it) closes idle
 connections.
 
+### Moving the database to another provider
+
+`scripts/migrate_pg.py` copies one Postgres database into another with
+`pg_dump` and `psql`; it needs `postgresql-client` on PATH and nothing else.
+
+```bash
+python scripts/migrate_pg.py --from "$OLD_URL" --to "$NEW_URL" \
+  --dump "backups/pulse-$(date +%F).sql"
+```
+
+- **Aiven backups cannot be downloaded.** They are encrypted and not exposed for
+  download; for PostgreSQL the supported route is `pg_dump` against a *running*
+  service. A powered-off service has to be powered back on first, which restores
+  its latest backup automatically. Fork-and-restore is a paid-plan feature, so a
+  free plan has no restore tool either.
+- **Restore into the direct host, not the pooler.** Neon's `-pooler` host is for
+  the app; a transaction-mode pooler can drop the session mid-restore.
+- **The script refuses a populated target** unless `--replace` is passed, and
+  reports the row count of every table afterwards. `backups/` is gitignored.
+- When the copy is done, point `DATABASE_URL` at the new host and let the app
+  run `ensure_schema` at boot; `AUTO_SEED` is a no-op once users exist.
+
 ---
 
 ## 2. Deploy the frontend to Vercel
