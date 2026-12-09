@@ -20,9 +20,13 @@ override what a bare reading of a request might otherwise suggest.
   asked for (usually fixing a feature) and leave the migration alone. Only touch
   migration or backup work if the current message asks for it directly and
   unambiguously.
-- **The database is fixed.** The app runs on the free Aiven PostgreSQL instance;
-  the connection string is in `PGURL`. Do not propose, set up, or switch to a paid
-  or different database. The old cPanel database path is dead.
+- **The database is production state.** The app runs on Neon PostgreSQL; the
+  connection string lives in Render's `DATABASE_URL` (pooled host) and in
+  `PGURL` locally. Aiven is gone: its free instance suspended in late 2026 and
+  took the site down, and the newest complete copy that survived is from
+  3 November 2026. Use the direct host (no `-pooler`) for `pg_dump`/`psql` and
+  check any target with `python scripts/db_check.py "$URL"`. Do not switch
+  providers again without being asked.
 - **Always push to `main`.** Do not open a branch or a pull request for routine work.
 - **Make the official post after shipping, without being reminded.** Once a change
   is deployed and verified, publish the `pulse` post in the same session. See "The
