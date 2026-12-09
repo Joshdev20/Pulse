@@ -323,7 +323,7 @@ export function PostDetailPage() {
                   <DisplayName user={post.author} />
                 </Link>
                 <div className="focus-handle">
-                  @{post.author.username}
+                  <span className="focus-username">@{post.author.username}</span>
                   <span className="focus-sep">·</span>
                   <RelativeTime iso={post.created_at} />
                   {post.edited_at && <span className="focus-edited">edited</span>}
